@@ -1,0 +1,313 @@
+#!/usr/bin/env bash
+# bip - manage your BipPlay / BipPic home server (bip-home). Run `bip help`.
+# MIT License - https://github.com/bip-apps/bip-home
+set -Eeuo pipefail
+
+BIP_SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+BIP_APP_DIR="$(cd "$(dirname "$BIP_SELF")/.." && pwd)"
+# Installed layout is $BIP_HOME/app/bin/bip, so BIP_HOME is found from the script's own place.
+if [ -z "${BIP_HOME:-}" ] && [ "$(basename "$BIP_APP_DIR")" = app ]; then BIP_HOME="$(dirname "$BIP_APP_DIR")"; fi
+export BIP_HOME="${BIP_HOME:-/opt/bip-home}"
+
+# Settings and secrets belong to root: re-run with sudo when needed (not for `help`).
+if [ "$(id -u)" != 0 ] && [ -d "$BIP_HOME" ] && [ ! -w "$BIP_HOME" ] && [ "${1:-help}" != help ] && command -v sudo >/dev/null 2>&1; then
+  exec sudo -E "$BIP_SELF" "$@"
+fi
+
+for _f in common compose access bipplay bippic backup update doctor; do
+  # shellcheck source=/dev/null
+  . "$BIP_APP_DIR/lib/$_f.sh"
+done
+
+BIP_VERSION="$(cat "$BIP_APP_DIR/VERSION" 2>/dev/null || echo dev)"
+
+usage() {
+  cat <<EOF
+bip-home $BIP_VERSION - your BipPlay / BipPic home server
+
+  bip info                     addresses, and how to connect phones and TVs
+  bip pair [lan|tailscale|domain]   QR code + 8-letter code to connect a phone/TV to BipPlay
+  bip passkey                  new link to add your passkey (BipPic sign-in)
+  bip password                 show BipPic's admin sign-in (email + password)
+  bip status                   what's running
+  bip doctor                   check everything and explain problems in plain words
+  bip access list              how devices reach the server
+  bip access add tailscale     private access, at home and away (recommended)
+  bip access add domain photos.example.org   your own domain (Cloudflare Tunnel)
+  bip access add lan           Home Wi-Fi only (self-signed certificate, pinned by the apps)
+  bip access remove <mode>
+  bip update [--dry-run]       safe update (backup first, health checks, rollback)
+  bip backup [--to FOLDER]     back up settings and databases now (also runs every night)
+  bip config backup-dir FOLDER where nightly backups go (best: another disk)
+  bip logs [service]           recent logs (bipplay, bippic, pocket-id, caddy, cloudflared, immich)
+  bip apply                    re-create everything from the settings (safe to run anytime)
+  bip uninstall [--delete-data]
+EOF
+}
+
+require_installed() { [ -f "$CONF_FILE" ] || die "bip-home isn't set up in $BIP_HOME. Run the installer first."; }
+
+# ---------------------------------------------------------------------------------------------
+# Sources (public repos) and the CLI files
+# ---------------------------------------------------------------------------------------------
+fetch_sources() {
+  mkdir -p "$SRC_DIR"
+  if has_app bipplay && [ ! -d "$SRC_DIR/BipPlay/.git" ]; then
+    step "Getting BipPlay's server code"
+    git clone -q --depth 1 "$CONF_BIPPLAY_REPO" "$SRC_DIR/BipPlay" || die "git clone of BipPlay failed."
+  fi
+  if has_app bippic && [ ! -d "$SRC_DIR/BipPic/.git" ]; then
+    step "Getting BipPic's server code"
+    git clone -q --depth 1 "$CONF_BIPPIC_REPO" "$SRC_DIR/BipPic" || die "git clone of BipPic failed."
+  fi
+  return 0
+}
+
+install_cli_files() { # source checkout of bip-home
+  local src="$1" dst="$BIP_HOME/app"
+  [ "$(readlink -f "$src")" = "$(readlink -f "$dst")" ] && return 0
+  mkdir -p "$dst"
+  rm -rf "$dst.new"; mkdir -p "$dst.new"
+  cp -R "$src/bin" "$src/lib" "$dst.new/"
+  [ -f "$src/VERSION" ] && cp "$src/VERSION" "$dst.new/"
+  chmod 755 "$dst.new/bin/bip"
+  rm -rf "$dst.old"; mv "$dst" "$dst.old" && mv "$dst.new" "$dst" && rm -rf "$dst.old"
+  mkdir -p "$CONF_BIN_DIR"
+  ln -sf "$dst/bin/bip" "$CONF_BIN_DIR/bip"
+}
+
+# ---------------------------------------------------------------------------------------------
+# apply: make the running services match bip.conf (idempotent)
+# ---------------------------------------------------------------------------------------------
+apply_all() {
+  ensure_network
+  fetch_sources
+  render_all
+  if has_app bipplay; then
+    step "Building and starting BipPlay (first time: 5-15 minutes)"
+    dc build bipplay || die "BipPlay didn't build."
+    dc up -d bipplay || die "BipPlay didn't start."
+  fi
+  if has_app bippic; then
+    step "Building BipPic"
+    dc build bippic || die "BipPic didn't build."
+    bippic_apply
+    render_all
+  fi
+  step "Starting everything"
+  dc up -d --remove-orphans || die "docker compose up failed (bip logs)."
+  has_app bipplay && { bipplay_wait 900 || true; }
+  has_app bippic && { bippic_wait || true; }
+  tailscale_sync
+  backup_install_cron
+  conf_save
+}
+
+# ---------------------------------------------------------------------------------------------
+# setup: the questions, then apply, then the final screen
+# ---------------------------------------------------------------------------------------------
+cmd_setup() {
+  while [ $# -gt 0 ]; do
+    case "$1" in --yes|-y) BIP_YES=1; shift ;; *) shift ;; esac
+  done
+  conf_load
+  local a tz_def
+  cat <<EOF
+
+${C_B}bip-home${C_0}: your own BipPlay / BipPic server. Four questions, then everything is automatic.
+
+EOF
+  # 1. Email
+  ask a "1/4  Your email (your admin account; it is never sent anywhere)" "${BIP_EMAIL:-$CONF_EMAIL}"
+  case "$a" in *@*.*) CONF_EMAIL="$a" ;; *) die "'$a' doesn't look like an email." ;; esac
+  # 2. Time zone
+  tz_def="$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)"
+  ask a "2/4  Your time zone (for kids' bedtime, night downloads, photo dates)" "${BIP_TZ:-${CONF_TZ:-$tz_def}}"
+  [ -e "/usr/share/zoneinfo/$a" ] || [ "$a" = UTC ] || warn "Unknown time zone '$a' (examples: Europe/Paris, America/New_York)."
+  CONF_TZ="$a"
+  # 3. Apps
+  local def_apps=3
+  case "${BIP_APPS:-$CONF_APPS}" in bipplay) def_apps=1 ;; bippic) def_apps=2 ;; esac
+  say ""
+  say "3/4  Which apps?   1) BipPlay (videos)   2) BipPic (family photos)   3) Both"
+  ask a "     Choose 1, 2 or 3" "$def_apps"
+  case "$a" in 1|bipplay) CONF_APPS="bipplay" ;; 2|bippic) CONF_APPS="bippic" ;; 3|both|"bipplay bippic") CONF_APPS="bipplay bippic" ;; *) die "Please answer 1, 2 or 3." ;; esac
+  # 4. Access
+  local def_acc=2
+  case "${BIP_ACCESS:-}" in home|lan) def_acc=1 ;; domain) def_acc=3 ;; esac
+  cat <<EOF
+
+4/4  How will your phones and TVs reach the server?
+     1) Home Wi-Fi only    nothing to set up; works only at home (needs recent apps, see README)
+     2) Tailscale          ${C_B}recommended${C_0}: at home and away, private, free account; passkeys work
+     3) Your own domain    e.g. photos.smithfamily.net, through a free Cloudflare Tunnel
+     (You can add another one later: bip access add ...)
+EOF
+  ask a "     Choose 1, 2 or 3" "$def_acc"
+  local mode
+  case "$a" in 1|home|lan) mode=lan ;; 2|tailscale) mode=tailscale ;; 3|domain) mode=domain ;; *) die "Please answer 1, 2 or 3." ;; esac
+
+  preflight
+  conf_save
+  access_prepare "$mode" "${BIP_DOMAIN:-}"
+  CONF_ACCESS="$(list_add "$CONF_ACCESS" "$mode")"
+  conf_save
+  apply_all
+  [ "$mode" = domain ] && [ ! -f "$BIP_HOME/.cf-auto" ] && { domain_print_routes; pause "Add these in Cloudflare now."; }
+  if has_app bippic && need_pocketid && [ ! -f "$BIP_HOME/.passkey-done" ]; then
+    bippic_passkey_link && pause "Open the link above and add your passkey." && [ "${BIP_YES:-0}" != 1 ] && touch "$BIP_HOME/.passkey-done"
+  fi
+  step "First backup"
+  cmd_backup --quiet && ok "Done (every night at 3:30 into $CONF_BACKUP_DIR)." || warn "The first backup had problems: bip doctor"
+  cmd_info --final
+}
+
+preflight() {
+  local m g need_m=4 need_g=30
+  has_app bippic && { need_m=6; need_g=40; }
+  m="$(mem_gb)"; g="$(free_gb "$BIP_HOME" 2>/dev/null || free_gb /)"
+  [ "${m:-0}" -lt "$need_m" ] && warn "This computer has ${m} GB of memory; ${need_m}+ GB is advised for these apps."
+  [ "${g:-99}" -lt "$need_g" ] && warn "Only ${g} GB free disk space; ${need_g}+ GB is advised."
+  if has_app bippic; then
+    immich_check_conflict
+    say "  Photos will be stored in: $CONF_PHOTOS_DIR ($(free_gb "$(dirname "$CONF_PHOTOS_DIR")" 2>/dev/null || echo '?') GB free)."
+    say "  (To use another disk, re-run with BIP_PHOTOS_DIR=/mnt/disk/photos before the first photo is uploaded.)"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------
+# info / password / status / logs / config / secret / uninstall
+# ---------------------------------------------------------------------------------------------
+show_qr() { command -v qrencode >/dev/null 2>&1 && qrencode -t ANSIUTF8 -m 2 "$1" || true; }
+
+cmd_info() {
+  require_installed
+  access_list
+  if has_app bipplay && [ -n "$(best_play_mode)" ]; then
+    step "Connect a phone or TV to BipPlay"
+    cmd_pair || warn "Couldn't make a pairing code (bip doctor)."
+  fi
+  if has_app bippic; then
+    local mode photos connect fp; mode="$(passkey_mode)"; photos="$(url_photos "${mode:-lan}")"
+    step "BipPic"
+    if [ -n "$mode" ]; then
+      show_qr "$photos"
+      say "  1. Install BipPic (https://github.com/bip-apps/BipPic/releases), open it, type: ${C_B}$photos${C_0}"
+    else
+      # Home Wi-Fi only: the app trusts exactly this server's certificate (its fingerprint is in the link).
+      fp="$(lan_cert_fp)"
+      connect="bippic://connect?u=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$photos")&fp=$fp"
+      show_qr "$connect"
+      say "  1. Install BipPic (https://github.com/bip-apps/BipPic/releases), then scan this QR code with the phone's camera"
+      say "     (or in BipPic: Scan QR code) and tap Connect."
+      say "     Fire TV: in BipPic TV's server box type: ${C_B}${photos#https://}#fp=$fp${C_0}"
+    fi
+    if [ -n "$mode" ]; then
+      say "  2. Sign in with ${C_B}Sign in with passkey${C_0} (your passkey from the link above; new link: bip passkey)."
+      say "     Family: BipPic > Family > Invite. TV: BipPic TV, then Settings > Link a TV on your phone."
+    else
+      say "  2. Sign in with your email ${C_B}$CONF_EMAIL${C_0} and the password shown by: ${C_B}bip password${C_0}"
+      say "     Home Wi-Fi only: passkeys and family invites need Tailscale or a domain (bip access add tailscale)."
+    fi
+  fi
+  if [ "${1:-}" = --final ]; then
+    say ""
+    say "${C_G}${C_B}All set.${C_0} Useful commands: ${C_B}bip info${C_0}, ${C_B}bip pair${C_0}, ${C_B}bip doctor${C_0}, ${C_B}bip update${C_0}, ${C_B}bip help${C_0}"
+  fi
+}
+
+cmd_password() {
+  has_app bippic || die "BipPic isn't installed."
+  say "BipPic / Immich admin sign-in (keep it private):"
+  say "  email:    $CONF_EMAIL"
+  say "  password: $(secret_get IMMICH_ADMIN_PASSWORD)"
+  say "Change it in Immich (avatar > Account Settings > Password); then tell bip-home: bip secret set IMMICH_ADMIN_PASSWORD"
+}
+
+cmd_status() {
+  require_installed
+  dc ps --format 'table {{.Name}}\t{{.Status}}' 2>/dev/null || dc ps
+  if has_app bippic; then dc_immich ps --format 'table {{.Name}}\t{{.Status}}' 2>/dev/null || true; fi
+}
+
+cmd_logs() {
+  local s="${1:-}"
+  case "$s" in
+    immich) dc_immich logs --tail=80 immich-server ;;
+    "") dc logs --tail=40 ;;
+    *) docker logs --tail=80 "$(cname "$s")" ;;
+  esac
+}
+
+cmd_config() {
+  case "${1:-}" in
+    backup-dir) [ -n "${2:-}" ] || die "Usage: bip config backup-dir /mnt/disk/bip-backups"
+      mkdir -p "$2" || die "Can't create $2"; CONF_BACKUP_DIR="$(readlink -f "$2")"; conf_save; backup_install_cron; ok "Backups go to $CONF_BACKUP_DIR" ;;
+    tz) [ -n "${2:-}" ] || die "Usage: bip config tz Europe/Paris"; CONF_TZ="$2"; conf_save; apply_all ;;
+    ""|show) grep -v '^#' "$CONF_FILE" ;;
+    *) die "Usage: bip config [show] | backup-dir FOLDER | tz ZONE" ;;
+  esac
+}
+
+cmd_secret() {
+  [ "${1:-}" = set ] && [ -n "${2:-}" ] || die "Usage: bip secret set NAME   (asks for the value, hidden)"
+  local v; ask_secret v "Value for $2"; [ -n "$v" ] || die "Empty value."
+  secret_set "$2" "$v"; ok "$2 saved. Run: bip apply"
+}
+
+cmd_uninstall() {
+  local delete=0 a
+  for a in "$@"; do case "$a" in --delete-data) delete=1 ;; --yes|-y) BIP_YES=1 ;; esac; done
+  say "This stops and removes the bip-home services$( [ $delete = 1 ] && echo ", and ${C_R}DELETES ALL DATA${C_0} (photos, databases, backups in $BIP_HOME)")."
+  [ "${BIP_YES:-0}" = 1 ] || confirm "Continue?" n || exit 0
+  if [ $delete = 1 ]; then
+    # Unattended deletion needs BIP_CONFIRM_DELETE=DELETE on top of --yes.
+    local w="${BIP_CONFIRM_DELETE:-}"; [ -n "$w" ] || ask w "Type DELETE to confirm deleting everything" ""
+    [ "$w" = DELETE ] || die "Not confirmed: nothing deleted."
+  fi
+  tailscale_unserve_all
+  local vol=(); [ $delete = 1 ] && vol=(--volumes)
+  if [ -f "$BIP_HOME/docker-compose.yml" ]; then dc down "${vol[@]}" --remove-orphans || true; fi
+  if [ -f "$BIP_HOME/immich/docker-compose.yml" ]; then dc_immich down "${vol[@]}" || true; fi
+  docker image rm "$CONF_PROJECT/bipplay:current" "$CONF_PROJECT/bipplay:previous" \
+    "$CONF_PROJECT/bippic:current" "$CONF_PROJECT/bippic:previous" >/dev/null 2>&1 || true
+  docker network rm "$CONF_NETWORK" >/dev/null 2>&1 || true
+  [ "${CONF_NO_CRON:-0}" = 1 ] || rm -f /etc/cron.d/bip-home
+  [ "$(readlink -f "$CONF_BIN_DIR/bip" 2>/dev/null)" = "$BIP_HOME/app/bin/bip" ] && rm -f "$CONF_BIN_DIR/bip"
+  if [ $delete = 1 ]; then
+    case "$CONF_PHOTOS_DIR" in "$BIP_HOME"/*) ;; *) warn "Photos outside $BIP_HOME were kept: $CONF_PHOTOS_DIR" ;; esac
+    case "$CONF_BACKUP_DIR" in "$BIP_HOME"/*) ;; *) warn "Backups outside $BIP_HOME were kept: $CONF_BACKUP_DIR" ;; esac
+    rm -rf "$BIP_HOME"
+    ok "Everything was removed."
+  else
+    ok "Services removed. Your data and settings are still in $BIP_HOME (re-install keeps them)."
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  help|-h|--help) usage ;;
+  version|--version) echo "bip-home $BIP_VERSION" ;;
+  setup) cmd_setup "$@" ;;
+  *)
+    conf_load
+    case "$cmd" in
+      apply) require_installed; apply_all ;;
+      info) cmd_info "$@" ;;
+      pair) require_installed; cmd_pair "$@" ;;
+      passkey) require_installed; cmd_passkey ;;
+      password) require_installed; cmd_password ;;
+      status|ps) cmd_status ;;
+      logs) require_installed; cmd_logs "$@" ;;
+      doctor) require_installed; cmd_doctor ;;
+      access) require_installed; cmd_access "$@" ;;
+      update) require_installed; cmd_update "$@" ;;
+      backup) require_installed; cmd_backup "$@" ;;
+      config) require_installed; cmd_config "$@" ;;
+      secret) require_installed; cmd_secret "$@" ;;
+      uninstall) require_installed; cmd_uninstall "$@" ;;
+      *) usage; exit 2 ;;
+    esac
+    ;;
+esac

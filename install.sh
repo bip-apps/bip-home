@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# bip-home installer: your own BipPlay and/or BipPic home server, in one command.
+#
+#   curl -fsSL https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh | bash
+#
+# Prefer to read it first?
+#   curl -fsSL -o install.sh https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh
+#   less install.sh && bash install.sh
+#
+# Unattended (tests, scripts): bash install.sh --yes with BIP_EMAIL, BIP_TZ, BIP_APPS
+# (bipplay|bippic|both), BIP_ACCESS (home|tailscale|domain), and optional BIP_* settings (README).
+# MIT License - https://github.com/bip-apps/bip-home
+set -Eeuo pipefail
+
+BIP_REPO="${BIP_REPO:-https://github.com/bip-apps/bip-home.git}"
+BIP_INSTALL_URL="${BIP_INSTALL_URL:-https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh}"
+export BIP_HOME="${BIP_HOME:-/opt/bip-home}"
+
+say()  { printf '%s\n' "$*"; }
+warn() { printf '  [!] %s\n' "$*" >&2; }
+die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
+
+for a in "$@"; do
+  case "$a" in
+    --yes|-y) export BIP_YES=1 ;;
+    --help|-h) sed -n '2,12p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
+  esac
+done
+
+# --- 1. The machine -------------------------------------------------------------------------
+[ "$(uname -s)" = Linux ] || die "bip-home runs on Linux (an old PC, a mini-PC or a Raspberry Pi 5 with Ubuntu or Debian)."
+case "$(uname -m)" in
+  x86_64|amd64|aarch64|arm64) ;;
+  *) die "This computer is $(uname -m): bip-home needs a 64-bit system (x86_64 or arm64)." ;;
+esac
+
+OS_ID=""; OS_LIKE=""; OS_NAME="this Linux"
+if [ -r /etc/os-release ]; then
+  # shellcheck source=/dev/null
+  . /etc/os-release; OS_ID="${ID:-}"; OS_LIKE="${ID_LIKE:-}"; OS_NAME="${PRETTY_NAME:-$OS_ID}"
+fi
+APT=0
+case "$OS_ID $OS_LIKE" in
+  *ubuntu*|*debian*) APT=1 ;;
+  *) warn "$OS_NAME is not Ubuntu or Debian: bip-home is tested on those. It may work if Docker, git,"
+     warn "curl, openssl and python3 are already installed; otherwise install them yourself first." ;;
+esac
+
+# --- 2. Administrator rights ------------------------------------------------------------------
+if [ "$(id -u)" != 0 ] && [ "${BIP_ALLOW_USER:-0}" != 1 ]; then
+  command -v sudo >/dev/null 2>&1 || die "Please run this as root (sudo isn't installed)."
+  say "bip-home needs administrator rights (to install Docker and its services). sudo may ask your password."
+  self="${BASH_SOURCE[0]:-}"
+  if [ -z "$self" ] || [ ! -f "$self" ]; then        # piped from curl: fetch ourselves to a file
+    self="$(mktemp /tmp/bip-install.XXXXXX.sh)"
+    curl -fsSL "$BIP_INSTALL_URL" -o "$self" || die "Couldn't download the installer again."
+  fi
+  if [ -r /dev/tty ]; then exec sudo -E bash "$self" "$@" </dev/tty; else exec sudo -E bash "$self" "$@"; fi
+fi
+
+# --- 3. Resources ---------------------------------------------------------------------------
+mem=$(awk '/MemTotal/ {printf "%d", ($2/1024/1024)+0.5}' /proc/meminfo)
+mkdir -p "$BIP_HOME"
+disk=$(df -Pk "$BIP_HOME" | awk 'NR==2 {printf "%d", $4/1024/1024}')
+[ "$mem" -ge 2 ] || die "This computer has ${mem} GB of memory; at least 4 GB is needed."
+[ "$disk" -ge "${BIP_MIN_DISK_GB:-10}" ] || die "Only ${disk} GB of free disk space in $BIP_HOME; at least 30 GB is needed."
+say "Computer: $OS_NAME, $(uname -m), ${mem} GB memory, ${disk} GB free in $BIP_HOME."
+
+# --- 4. Tools: git, curl, openssl, python3, qrencode; Docker -----------------------------------
+missing=""
+for t in git curl openssl python3; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+command -v qrencode >/dev/null 2>&1 || missing="$missing qrencode"
+if [ -n "$missing" ]; then
+  if [ "$APT" = 1 ] && [ "${BIP_NO_PACKAGES:-0}" != 1 ]; then
+    say "Installing:$missing"
+    export DEBIAN_FRONTEND=noninteractive
+    # shellcheck disable=SC2086  # word splitting of the package list is wanted
+    apt-get update -qq && apt-get install -y -qq $missing ca-certificates >/dev/null || die "apt-get install failed."
+  else
+    for t in $missing; do [ "$t" = qrencode ] || die "Please install: $t"; done
+  fi
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  [ "${BIP_NO_PACKAGES:-0}" = 1 ] && die "Docker is missing."
+  say "Installing Docker (official script from get.docker.com)..."
+  curl -fsSL https://get.docker.com | sh || die "Docker didn't install. See https://docs.docker.com/engine/install/"
+fi
+docker info >/dev/null 2>&1 || { systemctl enable --now docker >/dev/null 2>&1 || true; }
+docker info >/dev/null 2>&1 || die "Docker is installed but not running (try: sudo systemctl start docker)."
+cv="$(docker compose version --short 2>/dev/null || echo 0)"
+case "$cv" in
+  v*) cv="${cv#v}" ;;
+esac
+cmaj="${cv%%.*}"; cmin="${cv#*.}"; cmin="${cmin%%.*}"
+if [ "${cmaj:-0}" -lt 2 ] || { [ "$cmaj" = 2 ] && [ "${cmin:-0}" -lt 20 ]; }; then
+  die "Docker Compose $cv is too old (2.20+ needed). Update Docker: curl -fsSL https://get.docker.com | sh"
+fi
+# The user who ran sudo can use docker without sudo next time.
+if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] && getent group docker >/dev/null; then
+  id -nG "$SUDO_USER" | grep -qw docker || usermod -aG docker "$SUDO_USER" || true
+fi
+
+# --- 5. bip-home itself -----------------------------------------------------------------------
+here="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || echo "")"
+if [ -n "$here" ] && [ -f "$here/bin/bip" ] && [ -d "$here/lib" ]; then
+  src="$here"                                  # run from a downloaded copy of the repository
+else
+  src="$BIP_HOME/src/bip-home"
+  if [ -d "$src/.git" ]; then git -C "$src" pull -q --ff-only || true
+  else mkdir -p "$BIP_HOME/src"; git clone -q --depth 1 "$BIP_REPO" "$src" || die "Couldn't download bip-home from $BIP_REPO"; fi
+fi
+BIN_DIR="${BIP_BIN_DIR:-/usr/local/bin}"
+mkdir -p "$BIP_HOME/app" "$BIN_DIR"
+rm -rf "$BIP_HOME/app.new"; mkdir -p "$BIP_HOME/app.new"
+cp -R "$src/bin" "$src/lib" "$BIP_HOME/app.new/"
+[ -f "$src/VERSION" ] && cp "$src/VERSION" "$BIP_HOME/app.new/"
+chmod 755 "$BIP_HOME/app.new/bin/bip"
+rm -rf "$BIP_HOME/app"; mv "$BIP_HOME/app.new" "$BIP_HOME/app"
+ln -sf "$BIP_HOME/app/bin/bip" "$BIN_DIR/bip"
+chmod 755 "$BIP_HOME"
+
+# --- 6. The questions and the rest: `bip setup` -------------------------------------------------
+exec "$BIP_HOME/app/bin/bip" setup "$@"
