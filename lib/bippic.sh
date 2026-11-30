@@ -7,6 +7,7 @@
 #            POST /api/auth/admin-sign-up             {email,name,password}   (only before the first user)
 #            POST /api/auth/login                     {email,password} -> accessToken
 #            GET  /api/api-keys, POST /api/api-keys   {name,permissions[]} -> secret
+#            PUT  /api/api-keys/{id}                  {name,permissions[]}  (adds permissions to an older key)
 #            GET/PUT /api/system-config               (oauth.*, server.externalDomain)
 #   PocketID GET  /healthz
 #            GET  /api/signup/setup                   204 while no admin exists
@@ -15,7 +16,7 @@
 #            GET/POST/PUT /api/oidc/clients[/{id}]    POST /api/oidc/clients/{id}/secrets {secret}
 #            CLI: /app/pocket-id one-time-access-token <email>  -> sign-in link /lc/<token>
 
-IMMICH_PERMS='["adminUser.create","adminUser.read","adminUser.delete","user.read","person.read","face.read","asset.read"]'
+IMMICH_PERMS='["adminUser.create","adminUser.read","adminUser.update","adminUser.delete","user.read","person.read","face.read","asset.read"]'
 OIDC_CLIENT_ID="immich"
 
 immich_url() { printf 'http://127.0.0.1:%s' "$CONF_PORT_IMMICH"; }
@@ -106,8 +107,30 @@ immich_admin_setup() {
       "Authorization: Bearer $IMMICH_TOKEN"
     case "$HTTP_CODE" in 2*) ;; *) die "Immich refused to create the API key for BipPic (HTTP $HTTP_CODE)." ;; esac
     secret_set IMMICH_API_KEY "$(printf '%s' "$HTTP_BODY" | json_get 'd["secret"]')"
-    ok "Immich API key for BipPic created (7 permissions)."
+    ok "Immich API key for BipPic created (8 permissions)."
+  else
+    immich_key_permissions
   fi
+}
+
+# Keys made by older bip-home versions lack newer permissions (adminUser.update: a person who joins a
+# Home-Wi-Fi-only server chooses their password). Add the missing ones to bip-home's own key, by name.
+immich_key_permissions() {
+  local id body
+  http GET "$(immich_url)/api/api-keys" "" "Authorization: Bearer $IMMICH_TOKEN"
+  case "$HTTP_CODE" in 2*) ;; *) return 0 ;; esac
+  id="$(printf '%s' "$HTTP_BODY" | WANT="$IMMICH_PERMS" python3 -c 'import json,os,sys
+want=json.loads(os.environ["WANT"])
+for k in json.load(sys.stdin):
+    if k.get("name")=="BipPic (bip-home)" and "all" not in (k.get("permissions") or []) and set(want)-set(k.get("permissions") or []):
+        print(k["id"]); break' 2>/dev/null || true)"
+  [ -n "$id" ] || return 0
+  body="{\"name\":\"BipPic (bip-home)\",\"permissions\":$IMMICH_PERMS}"
+  http PUT "$(immich_url)/api/api-keys/$id" "$body" "Authorization: Bearer $IMMICH_TOKEN"
+  case "$HTTP_CODE" in
+    2*) ok "Immich API key for BipPic: permissions updated." ;;
+    *) warn "Couldn't add permissions to BipPic's Immich key (HTTP $HTTP_CODE). In Immich: Account Settings > API Keys > 'BipPic (bip-home)', add adminUser.update." ;;
+  esac
 }
 
 # Immich OAuth -> Pocket ID (or off when there is no passkey address), and Immich's public address.

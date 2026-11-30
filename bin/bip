@@ -14,7 +14,7 @@ if [ "$(id -u)" != 0 ] && [ -d "$BIP_HOME" ] && [ ! -w "$BIP_HOME" ] && [ "${1:-
   exec sudo -E "$BIP_SELF" "$@"
 fi
 
-for _f in common compose access bipplay bippic backup update doctor; do
+for _f in common compose access bipplay bippic invite backup update doctor; do
   # shellcheck source=/dev/null
   . "$BIP_APP_DIR/lib/$_f.sh"
 done
@@ -26,7 +26,9 @@ usage() {
 bip-home $BIP_VERSION - your BipPlay / BipPic home server
 
   bip info                     addresses, and how to connect phones and TVs
-  bip pair [lan|tailscale|domain]   QR code + 8-letter code to connect a phone/TV to BipPlay
+  bip pair [lan|tailscale|domain]   QR code + 8-letter code to connect your own phone/TV to BipPlay
+  bip invite [bipplay|bippic] [--adult NAME | --kid NAME --age N] [--mode lan|tailscale|domain]
+                               QR code for a new person in your circle (their own profile/account)
   bip passkey                  new link to add your passkey (BipPic sign-in)
   bip password                 show BipPic's admin sign-in (email + password)
   bip status                   what's running
@@ -204,7 +206,7 @@ cmd_info() {
     fi
     if [ -n "$mode" ]; then
       say "  2. Sign in with ${C_B}Sign in with passkey${C_0} (your passkey from the link above; new link: bip passkey)."
-      say "     Family: BipPic > Family > Invite. TV: BipPic TV, then Settings > Link a TV on your phone."
+      say "     Family: bip invite bippic (or BipPic > Family > Invite). TV: BipPic TV, then Settings > Link a TV on your phone."
     else
       say "  2. Sign in with your email ${C_B}$CONF_EMAIL${C_0} and the password shown by: ${C_B}bip password${C_0}"
       say "     Home Wi-Fi only: passkeys and family invites need Tailscale or a domain (bip access add tailscale)."
@@ -213,6 +215,7 @@ cmd_info() {
   if [ "${1:-}" = --final ]; then
     say ""
     say "${C_G}${C_B}All set.${C_0} Useful commands: ${C_B}bip info${C_0}, ${C_B}bip pair${C_0}, ${C_B}bip doctor${C_0}, ${C_B}bip update${C_0}, ${C_B}bip help${C_0}"
+    say "Add people to your circle (their own profile or account): ${C_B}bip invite${C_0}. Your own phones and TVs: ${C_B}bip pair${C_0}."
   fi
 }
 
@@ -296,6 +299,7 @@ case "$cmd" in
       apply) require_installed; apply_all ;;
       info) cmd_info "$@" ;;
       pair) require_installed; cmd_pair "$@" ;;
+      invite) require_installed; cmd_invite "$@" ;;
       passkey) require_installed; cmd_passkey ;;
       password) require_installed; cmd_password ;;
       status|ps) cmd_status ;;

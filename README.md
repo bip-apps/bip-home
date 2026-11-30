@@ -70,7 +70,9 @@ and `BIP_CF_TUNNEL_TOKEN=...`, optionally `BIP_CF_API_TOKEN=...`). Other setting
 
 ```
 bip info                      addresses, and how to connect phones and TVs
-bip pair                      a new QR code / 8-letter code for a phone or TV (BipPlay)
+bip pair                      a new QR code / 8-letter code for your own phone or TV (BipPlay)
+bip invite                    a QR code for a new person in your circle (BipPlay or BipPic)
+bip invite bipplay --kid Emma --age 8      ...for a kid, with their own BipPlay profile
 bip passkey                   a new link to add your passkey (BipPic)
 bip doctor                    checks everything and explains problems in plain words
 bip status | bip logs [name]  what's running / recent logs
@@ -89,6 +91,30 @@ bip uninstall [--delete-data]
 key), Immich, Pocket ID and its sign-in client, that the sign-in address is reachable from inside the server,
 Tailscale (connected, publishing the right ports, valid HTTPS certificate), the Home Wi-Fi certificate (expiry,
 changed home address), the Cloudflare Tunnel, and the age of the last backup. Each problem comes with *What to do*.
+
+## Add people to your circle
+
+```bash
+bip invite                                  # asks the app (if you have both), the name, adult or kid
+bip invite bippic --adult Sam               # BipPic: an account for Sam
+bip invite bipplay --kid Emma --age 8       # BipPlay: a kid profile for Emma (age turns on "BipPlay picks")
+bip invite bipplay --adult Grandma --mode lan   # choose how their phone reaches the server
+```
+
+It prints a QR code, the link, the code and how long it works (**once**; BipPlay: 7 days, BipPic: 2 days). On the
+new phone: install the app (from <https://github.com/bip-apps>, or your BipPic "for friends" page with your own
+domain), open it, **Join a circle > Scan QR code**. BipPic: the QR code is the server's invite page, so the phone's
+camera opens it (download BipPic, or "Open in BipPic"), and the app scans the same code to join; they create their
+account and passkey; if BipPic says it waits for approval, approve them in BipPic > **Family**. BipPlay: if you set a parent PIN, `bip invite` asks for it
+(or `--pin`).
+
+`--mode` (default: the best you have, like `bip pair`): `lan` (their phone must be on your home Wi-Fi; the link
+carries the certificate fingerprint), `tailscale` (their phone needs the Tailscale app on your Tailscale network),
+`domain` (works anywhere). BipPic invites need Tailscale or a domain (passkeys).
+
+**`bip pair` or `bip invite`?** `bip pair` connects **your own** phones and TVs, with full access to everything
+(the household's key). `bip invite` brings in **another person**: the app opens on their own BipPlay profile
+(kids rules for a kid) or their own BipPic account (their photos, what the family shares with them).
 
 ## Updates
 

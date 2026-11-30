@@ -10,12 +10,22 @@ export NO_COLOR=1 BIP_NO_TAILSCALE=1 BIP_NO_CRON=1 BIP_EMAIL=test@example.org BI
 export BIP_TS_NAME=host.example.ts.net BIP_LAN_IP=192.0.2.10 BIP_DOMAIN_PHOTOS=photos.example.org
 export BIP_DOMAIN_AUTH=auth.example.org BIP_DOMAIN_PLAY=play.example.org BIP_PROJECT=biprendertest BIP_PREFIX=biprendertest-
 fails=0
+# bip invite's QR link: ours unless the server's points at the same address; fp only for Home Wi-Fi.
+(
+  for f in common compose access bipplay bippic invite; do . "$here/lib/$f.sh"; done
+  s="https%3A%2F%2Fh.example.ts.net"
+  [ "$(invite_link "" "bippic://join?s=$s&c=abc" "")" = "bippic://join?s=$s&c=abc" ]
+  [ "$(invite_link "" "bippic://join?s=$s&c=abc" "ff")" = "bippic://join?s=$s&c=abc&fp=ff" ]
+  [ "$(invite_link "bipplay://invite?c=abc&s=$s&k=kid&fp=00" "bipplay://invite?c=abc&s=$s" "")" = "bipplay://invite?c=abc&s=$s&k=kid" ]
+  [ "$(invite_link "bipplay://invite?c=abc&s=https%3A%2F%2Fother" "bipplay://invite?c=abc&s=$s" "")" = "bipplay://invite?c=abc&s=$s" ]
+  echo "ok   invite links"
+) || { echo "FAIL invite links"; fails=$((fails + 1)); }
 for apps in "bipplay" "bippic" "bipplay bippic"; do
   for access in "lan" "tailscale" "domain" "lan tailscale domain"; do
     d="$tmp/$(echo "$apps-$access" | tr ' ' '_')"; mkdir -p "$d"
     (
       export BIP_HOME="$d"
-      for f in common compose access bipplay bippic backup update doctor; do . "$here/lib/$f.sh"; done
+      for f in common compose access bipplay bippic invite backup update doctor; do . "$here/lib/$f.sh"; done
       conf_load; CONF_APPS="$apps"; CONF_ACCESS="$access"; BIP_UID="$(id -u)"
       mkdir -p "$d/src/BipPlay/server" "$d/src/BipPic/server" "$d/certs"
       secret_set IMMICH_API_KEY dummy-key-for-render-test
@@ -30,6 +40,13 @@ for apps in "bipplay" "bippic" "bipplay bippic"; do
           || { echo "Caddyfile invalid:"; cat "$d/run/Caddyfile"; exit 1; }
       fi
       grep -q '0.0.0.0' "$d/docker-compose.yml" && { echo "0.0.0.0 found"; exit 1; }
+      # Home Wi-Fi fingerprint in the servers' env: set with lan access, empty without.
+      fp="$(lan_cert_fp)"; [ "${#fp}" = 64 ] || { echo "bad fingerprint"; exit 1; }
+      for e in "$d/run/bipplay.env:BIPPLAY" "$d/run/bippic.env:BIPPIC"; do
+        [ -f "${e%%:*}" ] || continue
+        want=""; has_access lan && want="$fp"
+        grep -qx "${e##*:}_TLS_FINGERPRINT=$want" "${e%%:*}" || { echo "${e##*:}_TLS_FINGERPRINT wrong"; exit 1; }
+      done
       echo "ok   apps=[$apps] access=[$access] services: $(docker compose -f "$d/docker-compose.yml" config --services | tr '\n' ' ')"
     ) || { echo "FAIL apps=[$apps] access=[$access]"; fails=$((fails + 1)); }
   done
