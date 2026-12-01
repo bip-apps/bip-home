@@ -72,6 +72,16 @@ cmd_doctor() {
   fi
   need_caddy && doctor_container "$(cname caddy)" "Web front (Caddy)"
   has_access domain && doctor_container "$(cname cloudflared)" "Cloudflare Tunnel"
+  if has_circle; then
+    # Circle invites: both env files carry the same token (compared here, never shown).
+    local t1 t2
+    t1="$(sed -n 's/^BIPPIC_BIPPLAY_INVITE_TOKEN=//p' "$RUN_DIR/bippic.env" 2>/dev/null)"
+    t2="$(sed -n 's/^BIPPLAY_INVITE_PAGE_TOKEN=//p' "$RUN_DIR/bipplay.env" 2>/dev/null)"
+    if [ -z "$t1" ] || [ "$t1" != "$t2" ]; then
+      d_bad "BipPic and BipPlay aren't linked for circle invites (one QR code for photos and videos)."; d_fix "bip apply"
+    elif circle_ready; then d_ok "Circle invites: BipPic and BipPlay are linked (bip invite circle)."
+    else d_ok "BipPic and BipPlay are linked; circle invites need BipPic's family features (Tailscale or a domain)."; fi
+  fi
 
   step "Access"
   if has_access tailscale; then
@@ -112,6 +122,16 @@ except Exception: print("")') "
     if container_running "$(cname cloudflared)"; then
       docker logs --since 30m "$(cname cloudflared)" 2>&1 | grep -q "Registered tunnel connection" \
         && d_ok "Cloudflare Tunnel is connected." || warn "No recent 'Registered tunnel connection' in the tunnel logs (bip logs cloudflared)."
+    fi
+  fi
+
+  if web_enabled; then
+    step "Admin page"
+    if container_running "$(cname admin)"; then d_ok "The admin page is on (bip web for its address)."
+    else d_bad "The admin page is stopped (maybe this computer's home address changed)."; d_fix "bip web"; fi
+    if [ "${BIP_WEB_NO_SYSTEMD:-0}" != 1 ] && command -v systemctl >/dev/null 2>&1; then
+      systemctl is-active -q "$WEB_UNIT" && d_ok "Its helper is running." \
+        || { d_bad "The admin page's helper isn't running."; d_fix "bip web"; }
     fi
   fi
 

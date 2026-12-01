@@ -14,7 +14,7 @@ if [ "$(id -u)" != 0 ] && [ -d "$BIP_HOME" ] && [ ! -w "$BIP_HOME" ] && [ "${1:-
   exec sudo -E "$BIP_SELF" "$@"
 fi
 
-for _f in common compose access bipplay bippic invite backup update doctor; do
+for _f in common compose access bipplay bippic invite backup update doctor web; do
   # shellcheck source=/dev/null
   . "$BIP_APP_DIR/lib/$_f.sh"
 done
@@ -25,10 +25,13 @@ usage() {
   cat <<EOF
 bip-home $BIP_VERSION - your BipPlay / BipPic home server
 
+  bip web                      the admin page in your browser: its address + a one-time sign-in link
+  bip web --reset-password     forgot the admin page's password | bip web off: turn the page off
   bip info                     addresses, and how to connect phones and TVs
   bip pair [lan|tailscale|domain]   QR code + 8-letter code to connect your own phone/TV to BipPlay
-  bip invite [bipplay|bippic] [--adult NAME | --kid NAME --age N] [--mode lan|tailscale|domain]
-                               QR code for a new person in your circle (their own profile/account)
+  bip invite [circle|bipplay|bippic] [--adult NAME | --kid NAME --age N] [--mode lan|tailscale|domain]
+                               QR code for a new person in your circle (their own profile/account);
+                               circle = both apps: one QR code for photos and videos
   bip passkey                  new link to add your passkey (BipPic sign-in)
   bip password                 show BipPic's admin sign-in (email + password)
   bip status                   what's running
@@ -71,6 +74,7 @@ install_cli_files() { # source checkout of bip-home
   mkdir -p "$dst"
   rm -rf "$dst.new"; mkdir -p "$dst.new"
   cp -R "$src/bin" "$src/lib" "$dst.new/"
+  [ -d "$src/web" ] && cp -R "$src/web" "$dst.new/"
   [ -f "$src/VERSION" ] && cp "$src/VERSION" "$dst.new/"
   chmod 755 "$dst.new/bin/bip"
   rm -rf "$dst.old"; mv "$dst" "$dst.old" && mv "$dst.new" "$dst" && rm -rf "$dst.old"
@@ -161,6 +165,7 @@ EOF
   fi
   step "First backup"
   cmd_backup --quiet && ok "Done (every night at 3:30 into $CONF_BACKUP_DIR)." || warn "The first backup had problems: bip doctor"
+  touch "$BIP_HOME/.setup-done"
   cmd_info --final
 }
 
@@ -180,8 +185,7 @@ preflight() {
 # ---------------------------------------------------------------------------------------------
 # info / password / status / logs / config / secret / uninstall
 # ---------------------------------------------------------------------------------------------
-show_qr() { command -v qrencode >/dev/null 2>&1 && qrencode -t ANSIUTF8 -m 2 "$1" || true; }
-
+show_qr() { command -v qrencode >/dev/null 2>&1 && [ "${BIP_EMIT:-0}" != 1 ] && qrencode -t ANSIUTF8 -m 2 "$1" || true; }
 cmd_info() {
   require_installed
   access_list
@@ -192,21 +196,27 @@ cmd_info() {
   if has_app bippic; then
     local mode photos connect fp; mode="$(passkey_mode)"; photos="$(url_photos "${mode:-lan}")"
     step "BipPic"
+    emit bippic_url "$photos"
     if [ -n "$mode" ]; then
-      show_qr "$photos"
+      show_qr "$photos"; emit bippic_qr "$photos"
       say "  1. Install BipPic (https://github.com/bip-apps/BipPic/releases), open it, type: ${C_B}$photos${C_0}"
     else
       # Home Wi-Fi only: the app trusts exactly this server's certificate (its fingerprint is in the link).
       fp="$(lan_cert_fp)"
-      connect="bippic://connect?u=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$photos")&fp=$fp"
-      show_qr "$connect"
+      connect="$(bippic_connect_link "$photos" "$fp")"
+      show_qr "$connect"; emit bippic_qr "$connect"
       say "  1. Install BipPic (https://github.com/bip-apps/BipPic/releases), then scan this QR code with the phone's camera"
       say "     (or in BipPic: Scan QR code) and tap Connect."
       say "     Fire TV: in BipPic TV's server box type: ${C_B}${photos#https://}#fp=$fp${C_0}"
     fi
     if [ -n "$mode" ]; then
       say "  2. Sign in with ${C_B}Sign in with passkey${C_0} (your passkey from the link above; new link: bip passkey)."
-      say "     Family: bip invite bippic (or BipPic > Family > Invite). TV: BipPic TV, then Settings > Link a TV on your phone."
+      if circle_ready; then
+        say "     Family: bip invite circle (one QR code for photos and videos; or in BipPic: admin > Photos and videos)."
+        say "     TV: BipPic TV, then Settings > Link a TV on your phone."
+      else
+        say "     Family: bip invite bippic (or BipPic > Family > Invite). TV: BipPic TV, then Settings > Link a TV on your phone."
+      fi
     else
       say "  2. Sign in with your email ${C_B}$CONF_EMAIL${C_0} and the password shown by: ${C_B}bip password${C_0}"
       say "     Home Wi-Fi only: passkeys and family invites need Tailscale or a domain (bip access add tailscale)."
@@ -269,6 +279,7 @@ cmd_uninstall() {
     [ "$w" = DELETE ] || die "Not confirmed: nothing deleted."
   fi
   tailscale_unserve_all
+  web_remove
   local vol=(); [ $delete = 1 ] && vol=(--volumes)
   if [ -f "$BIP_HOME/docker-compose.yml" ]; then dc down "${vol[@]}" --remove-orphans || true; fi
   if [ -f "$BIP_HOME/immich/docker-compose.yml" ]; then dc_immich down "${vol[@]}" || true; fi
@@ -297,6 +308,7 @@ case "$cmd" in
     conf_load
     case "$cmd" in
       apply) require_installed; apply_all ;;
+      web) cmd_web "$@" ;;
       info) cmd_info "$@" ;;
       pair) require_installed; cmd_pair "$@" ;;
       invite) require_installed; cmd_invite "$@" ;;

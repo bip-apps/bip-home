@@ -7,9 +7,30 @@
 at home. Setting one up by hand takes an hour or two of copy-pasting. bip-home does it for you: it asks four
 questions, installs everything, and ends with a QR code to scan with your phone.
 
+## Easiest way: set up in your browser
+
+Type **one command** on the server (the computer that will stay on):
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh | bash
 ```
+
+It installs what's missing (Docker included), then prints a **QR code and a link**. Scan it with your phone (or open
+the link on a computer) **on your home Wi-Fi**, and finish there, with big buttons and plain explanations:
+
+1. choose a password for your admin page;
+2. answer the four questions (your email, time zone, which apps, how phones reach the server);
+3. press **Install** and watch it progress. When needed, a button appears: *Sign in to Tailscale*, *Add my passkey*;
+4. at the end: the QR codes for your phones and TVs.
+
+Afterwards the same page is your **admin page** (`http://<server address>:8090`, on your home Wi-Fi only):
+status and health checks, **Invite someone** (QR code for a new adult or kid; with both apps, one QR code for photos and videos), **Connect a device**, **Backups**,
+**Updates** (with automatic rollback), and **Access** (add or remove Home Wi-Fi, Tailscale, your domain).
+Lost the address or the password? On the server: `bip web` (new sign-in link) or `bip web --reset-password`.
+How it works and its security: [docs/web.md](docs/web.md).
+
+Prefer the terminal? `bash install.sh --cli` asks the same four questions there, and every `bip` command below
+keeps working: the page is only another way to use them.
 
 Prefer to read a script before running it? (Good habit.)
 
@@ -19,7 +40,7 @@ less install.sh
 bash install.sh
 ```
 
-> Status: **early version (0.1)**. BipPlay setup is tested end to end. BipPic setup automates every step of
+> Status: **early version (0.3)**. BipPlay setup is tested end to end. BipPic setup automates every step of
 > BipPic's manual guide, but has not yet run end to end on a fresh machine (see [Limits](#honest-limits)).
 
 ---
@@ -69,9 +90,12 @@ and `BIP_CF_TUNNEL_TOKEN=...`, optionally `BIP_CF_API_TOKEN=...`). Other setting
 ## Every day: the `bip` command
 
 ```
+bip web                       the admin page: its address + a new one-time sign-in link
+bip web --reset-password      forgot the admin page's password  (bip web off: turn the page off)
 bip info                      addresses, and how to connect phones and TVs
 bip pair                      a new QR code / 8-letter code for your own phone or TV (BipPlay)
-bip invite                    a QR code for a new person in your circle (BipPlay or BipPic)
+bip invite                    a QR code for a new person in your circle (BipPlay, BipPic, or both)
+bip invite circle --adult Sam ...one QR code for photos and videos (both apps installed)
 bip invite bipplay --kid Emma --age 8      ...for a kid, with their own BipPlay profile
 bip passkey                   a new link to add your passkey (BipPic)
 bip doctor                    checks everything and explains problems in plain words
@@ -82,7 +106,7 @@ bip access add domain photos.example.org    add your own domain
 bip access add lan            add Home Wi-Fi
 bip access remove <mode>
 bip update [--dry-run]        safe update
-bip backup [--to FOLDER]      backup now (it also runs every night)
+bip backup [--to FOLDER]      backup now (it also runs every night); bip backup --list
 bip config backup-dir FOLDER  where backups go (best: another disk)
 bip uninstall [--delete-data]
 ```
@@ -96,6 +120,7 @@ changed home address), the Cloudflare Tunnel, and the age of the last backup. Ea
 
 ```bash
 bip invite                                  # asks the app (if you have both), the name, adult or kid
+bip invite circle --kid Emma --age 8        # both apps: ONE QR code for photos and videos
 bip invite bippic --adult Sam               # BipPic: an account for Sam
 bip invite bipplay --kid Emma --age 8       # BipPlay: a kid profile for Emma (age turns on "BipPlay picks")
 bip invite bipplay --adult Grandma --mode lan   # choose how their phone reaches the server
@@ -112,6 +137,27 @@ account and passkey; if BipPic says it waits for approval, approve them in BipPi
 carries the certificate fingerprint), `tailscale` (their phone needs the Tailscale app on your Tailscale network),
 `domain` (works anywhere). BipPic invites need Tailscale or a domain (passkeys).
 
+### Photos and videos in one QR code (circle invite)
+
+With **both apps** installed and BipPic's family features on (Tailscale or a domain), `bip invite circle` (also the
+default choice of `bip invite`, and **Photos and videos** on the admin page's *Invite someone*) makes one invite for
+both: the QR code is BipPic's invite page. On the new phone: scan it with the camera, join in BipPic (**Join a
+circle > Scan QR code**, account + passkey), then BipPic offers **Also join videos in BipPlay** (or step 2 on the
+page), which opens BipPlay on their own profile (kids rules and `--age` for a kid). The photo part works once for
+2 days, the video part once for 7 days. You can also make one in the BipPic app (admin > **Photos and videos**), or
+in BipPlay (parent > **Also invite to photos**; then you approve them in BipPic > Family).
+
+How it works: `bip invite circle` asks BipPic (as the family admin, with bip-home's Immich key) for an invite with
+videos; BipPic asks BipPlay for the video half over bip-home's **private Docker network** (`http://bip-bipplay:8787`,
+nothing published, never through Tailscale or Cloudflare: BipPlay refuses that call when it comes through a proxy).
+The two servers share one random token (`CIRCLE_INVITE_TOKEN`, `openssl rand -hex 32`), made once and kept in
+`/opt/bip-home/secrets/secrets.env`: reinstalls, `bip apply` and `bip update` keep it, and it is never printed.
+A circle invite uses the addresses the servers are set up with (BipPic's family address; BipPlay's best address),
+so `--mode` doesn't apply. If BipPlay can't be reached, you get a photos-only invite and a warning.
+Installs from before this feature: `bip update` (or `bip apply`) adds the settings and restarts both servers.
+"Home Wi-Fi only" servers: the two apps use the same certificate (ports 7443 / 7444), so both pin the same
+fingerprint; links to a home IP address carry it, links to a name (Tailscale, domain) never do.
+
 **`bip pair` or `bip invite`?** `bip pair` connects **your own** phones and TVs, with full access to everything
 (the household's key). `bip invite` brings in **another person**: the app opens on their own BipPlay profile
 (kids rules for a kid) or their own BipPic account (their photos, what the family shares with them).
@@ -127,6 +173,9 @@ carries the certificate fingerprint), `tailscale` (their phone needs the Tailsca
 4. **BipPic server**, then **BipPlay server**: the running image is kept as `previous`, the new code is built and
    started, and if the health check fails it goes **back to the previous version** automatically;
 5. Pocket ID, Caddy and cloudflared follow the versions pinned by bip-home.
+
+Settings a new bip-home version adds (for example the circle-invite link between BipPic and BipPlay) are written
+before step 3, and the servers whose settings changed are restarted and health-checked. Existing secrets are kept.
 
 The YouTube engine inside BipPlay updates itself every day; you don't need `bip update` for that.
 
@@ -156,6 +205,7 @@ Restoring is manual for now: [docs/restore.md](docs/restore.md).
 | `/opt/bip-home/immich/` | Immich, installed with its **official** `docker-compose.yml` and `example.env` |
 | `/opt/bip-home/data/` | BipPic, Pocket ID and the photos |
 | `/opt/bip-home/src/` | the public BipPlay / BipPic code the servers are built from |
+| `/opt/bip-home/web/` | the admin page's own files (its password hash; [docs/web.md](docs/web.md)) |
 
 Use another place with `BIP_HOME=/srv/bip` (and `BIP_PHOTOS_DIR=/mnt/big-disk/photos` for the photos) when installing.
 
@@ -175,15 +225,35 @@ bip uninstall --delete-data   # also deletes everything in /opt/bip-home (asks y
   Docker Hub / GitHub's registry (images), get.docker.com and tailscale.com (only if those need installing), and
   Cloudflare (only with your own domain). The servers then talk to YouTube (BipPlay), the Python package index
   (BipPlay's daily YouTube-engine update) and map tiles (BipPic TV maps).
-- Secrets (BipPlay key, Immich and Pocket ID keys, database password, tunnel token) are generated on your computer
+- Secrets (BipPlay key, Immich and Pocket ID keys, database password, tunnel token, the circle-invite token
+  shared by BipPic and BipPlay) are generated on your computer
   with `openssl`, stored in `/opt/bip-home/secrets` (mode 600), and never printed by `bip` (except `bip password`,
   which you ask for).
+
+## Security
+
+- **Services** listen on `127.0.0.1` (see Privacy); the apps check their own keys and passkeys.
+- **The admin page** (`bip web`, port 8090) listens **only on your home-network address**: never on all
+  interfaces, never on Tailscale, never through your domain. Nothing is opened on your router. First sign-in is a
+  one-time link printed on the server (24 hours, works once); then your own admin password, stored as a salted
+  **scrypt** hash. Sessions use an HttpOnly, SameSite=Strict cookie; every change needs a CSRF token and a
+  same-origin request; sign-in attempts are rate-limited; BipPic's password is shown only after typing the admin
+  password again. The page is plain HTTP on your home network (a self-signed HTTPS certificate would scare
+  people with browser warnings): use it on a Wi-Fi you trust, and choose a password you don't use elsewhere.
+- **What the page can do is what `bip` can do.** bip-home needs administrator rights (Docker, Tailscale,
+  backups), so the page can, through bip, change your server. To keep that small: the page runs in a container
+  **without the Docker socket** (read-only, no Linux capabilities, unprivileged user, 128 MB), and asks a tiny
+  helper on the server (`bip-home-web` service) to run **one of a fixed list of `bip` commands**, with every
+  argument checked, never through a shell. Someone who gets your admin password on your Wi-Fi can do what those
+  commands do (for example remove an access, or update), not run arbitrary programs. Details:
+  [docs/web.md](docs/web.md). Don't want it? `bip web off`.
 
 ## Troubleshooting
 
 | Problem | Try |
 |---|---|
-| Anything | `bip doctor` |
+| Anything | `bip doctor` (or Status > Check everything on the admin page) |
+| The admin page doesn't open | Same Wi-Fi as the server? On the server: `bip web` (it also restarts the page; the home address may have changed). |
 | The phone can't reach the server | Tailscale on: is the Tailscale app on and signed in to the same account? Home Wi-Fi: same network, and BipPlay 0.20.0+ / BipPic 0.6.0+. |
 | `tailscale serve failed` | Tailscale admin page > **DNS**: turn on **MagicDNS** and **HTTPS Certificates**, then `bip apply`. |
 | "Sign in with passkey" fails | `bip doctor` (sign-in address reachable?). You added your passkey? `bip passkey` gives a new link. |

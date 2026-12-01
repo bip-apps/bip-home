@@ -172,7 +172,7 @@ domain_routes() { # prints "hostname service"
 domain_print_routes() {
   say "  In Cloudflare: Zero Trust > Networks > Tunnels > your tunnel > ${C_B}Public Hostnames${C_0} > Add:"
   printf '    %-34s %s\n' "Hostname" "Service (type HTTP)"
-  local h s; while read -r h s; do printf '    %-34s %s\n' "$h" "$s"; done < <(domain_routes)
+  local h s; while read -r h s; do printf '    %-34s %s\n' "$h" "$s"; emit cf_route "$h $s"; done < <(domain_routes)
 }
 
 # Configure the tunnel's public hostnames and DNS with the Cloudflare API (documented endpoints:

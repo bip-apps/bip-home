@@ -31,7 +31,7 @@ cmd_update() {
   has_app bipplay && s_play="$(src_update_check "$SRC_DIR/BipPlay")"
   has_app bippic && s_pic="$(src_update_check "$SRC_DIR/BipPic")"
   has_app bippic && imm_now="$(immich_version)"
-  say "  bip-home itself: $s_self"
+  say "  bip-home itself: $s_self ($BIP_VERSION)"
   has_app bipplay && say "  BipPlay server:  $s_play"
   has_app bippic && say "  BipPic server:   $s_pic"
   has_app bippic && say "  Immich:          ${imm_now:-unknown} (gets the newest v3.x: checked when pulling)"
@@ -39,6 +39,9 @@ cmd_update() {
     say ""
     say "  Dry run: nothing changed. Plan: backup, update bip-home, Immich (pull), Pocket ID/BipPic, BipPlay,"
     say "  each checked for health and rolled back on failure."
+    if has_circle && ! grep -q '^BIPPIC_BIPPLAY_INVITE_TOKEN=.' "$RUN_DIR/bippic.env" 2>/dev/null; then
+      say "  New settings: circle invites (one QR code for photos and videos) between BipPic and BipPlay."
+    fi
     return 0
   fi
 
@@ -53,7 +56,13 @@ cmd_update() {
   # 1. Backup.
   cmd_backup || { confirm "The backup had errors. Update anyway?" n || die "Stopped: nothing was updated."; }
 
-  local failed=""
+  local failed="" settings_changed=""
+
+  # 1b. Settings this bip-home version adds (e.g. circle invites when both apps are installed):
+  #     rewrite the env files now; step 4 restarts the services whose settings changed.
+  #     Secrets made earlier are kept (secrets/secrets.env); only missing ones are created.
+  settings_changed="$(update_settings)"
+  [ -n "$settings_changed" ] && ok "New settings for:$settings_changed (they restart below)."
 
   # 2. Immich: pull newer v3.x images; if it doesn't come back, return to the previous version.
   if has_app bippic; then
@@ -110,7 +119,12 @@ cmd_update() {
   dc pull -q --ignore-buildable 2>/dev/null || dc pull -q 2>/dev/null || true
   dc up -d --no-build || failed="$failed others"
   need_pocketid && { wait_http "$(pocket_url)/healthz" 180 || failed="$failed pocket-id"; }
+  for app in $settings_changed; do
+    case "$failed" in *" $app"*) continue ;; esac
+    app_healthy "$app" || failed="$failed $app"
+  done
   tailscale_sync
+  web_refresh
 
   # Only our own leftover builds (labelled by compose), never other images on this computer.
   docker image prune -f --filter "label=com.docker.compose.project=$CONF_PROJECT" >/dev/null 2>&1 || true
@@ -119,6 +133,22 @@ cmd_update() {
   else
     die "Some parts were rolled back:$failed. Your data is safe (backup above). Run: bip doctor"
   fi
+}
+
+# Re-renders the env files and prints the apps whose env file changed (" bippic bipplay").
+# Never prints the files themselves (they hold secrets): only compares checksums.
+update_settings() {
+  local app f before="" after="" out=""
+  for app in bippic bipplay; do
+    f="$RUN_DIR/$app.env"; [ -f "$f" ] && before="$before $app:$(sha256sum <"$f" | cut -c1-64)"
+  done
+  render_all >/dev/null
+  for app in bippic bipplay; do
+    has_app "$app" || continue
+    f="$RUN_DIR/$app.env"; [ -f "$f" ] && after="$app:$(sha256sum <"$f" | cut -c1-64)"
+    case " $before " in *" $after "*) ;; *) out="$out $app" ;; esac
+  done
+  printf '%s' "$out"
 }
 
 app_healthy() {

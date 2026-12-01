@@ -14,7 +14,8 @@ cmd_backup() {
     case "$1" in
       --to) to="$2"; shift 2 ;;
       --quiet|-q) quiet=1; shift ;;
-      *) die "Usage: bip backup [--to FOLDER] [--quiet]" ;;
+      --list|-l) backup_list; return 0 ;;
+      *) die "Usage: bip backup [--to FOLDER] [--quiet] | bip backup --list" ;;
     esac
   done
   mkdir -p "$to" || die "Can't write to $to"
@@ -72,6 +73,19 @@ s=sqlite3.connect("/data/bippic.db"); d=sqlite3.connect("/tmp/bippic-backup.db")
   [ "$fails" = 0 ] && echo ok >"$BIP_HOME/.last-backup-status" || echo "failed parts: $fails" >"$BIP_HOME/.last-backup-status"
   [ "$quiet" = 1 ] || ok "Saved $(du -h "$out" | cut -f1) ($out). Keep a copy on another disk too."
   [ "$fails" = 0 ]
+}
+
+# bip backup --list : the saved backups, newest first.
+backup_list() {
+  local t s n
+  say "Backups in $CONF_BACKUP_DIR:"
+  [ -d "$CONF_BACKUP_DIR" ] || { say "  (none yet)"; return 0; }
+  while read -r t s n; do
+    [ -n "$n" ] || continue
+    say "  $n  $(( (s + 1048575) / 1048576 )) MB  $(date -d "@${t%.*}" '+%Y-%m-%d %H:%M' 2>/dev/null)"
+    emit backup "${t%.*} $s $n"
+  done < <(find "$CONF_BACKUP_DIR" -maxdepth 1 -name 'bip-home-*.tar.gz' -printf '%T@ %s %f\n' 2>/dev/null | sort -rn)
+  return 0
 }
 
 backup_install_cron() {

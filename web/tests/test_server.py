@@ -1,0 +1,273 @@
+# Tests for the admin page server: sign-in, one-time token, CSRF, password hashing, protected routes.
+# Run: python -m pytest web/tests   (or: python -m unittest discover -s web/tests)
+import hashlib
+import http.client
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "app"))
+import server  # noqa: E402
+
+HOST = "127.0.0.1"
+
+
+class FakeHelper:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, req, timeout=150):
+        self.calls.append(req)
+        op = req.get("op")
+        if op == "call" and req.get("action") == "facts":
+            return {"ok": True, "rc": 0, "out": "::bip:: done=1\n::bip:: apps=bipplay bippic\n"}
+        if op == "call" and req.get("action") == "password":
+            return {"ok": True, "rc": 0, "out": "BipPic / Immich admin sign-in (keep it private):\n  email:    a@example.org\n  password: s3cret-value\n"}
+        if op == "start":
+            return {"ok": True, "job": "abc"}
+        if op == "jobs":
+            return {"ok": True, "jobs": []}
+        return {"ok": True}
+
+
+class ServerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        server.SCRYPT_N = 2 ** 10   # fast tests; the format stores n, so verification still follows the hash
+        cls.srv = server.Server((HOST, 0), server.Handler)
+        cls.port = cls.srv.server_address[1]
+        cls.host = f"{HOST}:{cls.port}"
+        server.HOSTS = {cls.host}
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        server.DATA = self.tmp.name
+        server.SESSIONS.d.clear()
+        server.LIMIT.ip.clear()
+        server.LIMIT.all.clear()
+        self.fake = FakeHelper()
+        server.helper = self.fake
+        self.cookie = ""
+        self.csrf = ""
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    # --- helpers ---
+    def req(self, method, path, body=None, headers=None, host=None, origin=True):
+        c = http.client.HTTPConnection(HOST, self.port, timeout=10)
+        h = {"Host": host or self.host}
+        if self.cookie:
+            h["Cookie"] = self.cookie
+        if body is not None:
+            h["Content-Type"] = "application/json"
+            if origin:
+                h["Origin"] = "http://" + (host or self.host)
+            if self.csrf:
+                h["X-CSRF"] = self.csrf
+        h.update(headers or {})
+        c.request(method, path, body=json.dumps(body) if body is not None else None, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        sc = r.getheader("Set-Cookie")
+        if sc:
+            v = sc.split(";")[0]
+            self.cookie = "" if v.endswith("=") else v
+        c.close()
+        try:
+            j = json.loads(data) if data and r.getheader("Content-Type", "").startswith("application/json") else None
+        except ValueError:
+            j = None
+        return r, j, data
+
+    def make_token(self, token="tok123", expiry=None):
+        with open(os.path.join(server.DATA, "setup-token"), "w") as f:
+            f.write(f"{hashlib.sha256(token.encode()).hexdigest()} {expiry or int(time.time()) + 3600}\n")
+
+    def sign_in_with_token(self):
+        self.make_token()
+        r, _, _ = self.req("GET", "/setup?token=tok123")
+        self.assertEqual(r.status, 303)
+        self.assertEqual(r.getheader("Location"), "/")
+        sc = r.getheader("Set-Cookie")
+        self.assertIn("HttpOnly", sc)
+        self.assertIn("SameSite=Strict", sc)
+        _, me, _ = self.req("GET", "/api/me")
+        self.assertTrue(me["auth"])
+        self.csrf = me["csrf"]
+        return me
+
+    # --- tests ---
+    def test_password_hash_roundtrip(self):
+        h = server.hash_password("correct horse battery")
+        self.assertTrue(h.startswith("scrypt$"))
+        self.assertNotIn("correct horse", h)
+        self.assertTrue(server.verify_password("correct horse battery", h))
+        self.assertFalse(server.verify_password("wrong", h))
+        self.assertFalse(server.verify_password("x", "garbage"))
+        self.assertNotEqual(h, server.hash_password("correct horse battery"))   # salted
+
+    def test_index_and_security_headers(self):
+        r, _, data = self.req("GET", "/")
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"bip-home", data)
+        self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
+        self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
+        r, _, _ = self.req("GET", "/static/app.js")
+        self.assertEqual(r.status, 200)
+        r, _, data = self.req("GET", "/static/../server.py")
+        self.assertIn(r.status, (401, 404))   # only the listed static files are served
+        self.assertNotIn(b"import", data)
+
+    def test_wrong_host_refused(self):
+        r, _, _ = self.req("GET", "/api/me", host="evil.example:8090")
+        self.assertEqual(r.status, 421)
+
+    def test_routes_need_session(self):
+        for p in ("/api/facts", "/api/jobs", "/api/job?id=x", "/api/backups", "/qr?d=x"):
+            r, _, _ = self.req("GET", p)
+            self.assertEqual(r.status, 401, p)
+        r, _, _ = self.req("POST", "/api/run", {"action": "doctor"})
+        self.assertEqual(r.status, 401)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_token_is_one_time(self):
+        self.make_token()
+        r, _, _ = self.req("GET", "/setup?token=tok123")
+        self.assertEqual(r.getheader("Location"), "/")
+        self.cookie = ""
+        r, _, _ = self.req("GET", "/setup?token=tok123")
+        self.assertEqual(r.getheader("Location"), "/?e=token")
+        self.assertFalse(os.path.exists(os.path.join(server.DATA, "setup-token")))
+
+    def test_token_wrong_or_expired(self):
+        self.make_token()
+        r, _, _ = self.req("GET", "/setup?token=nope")
+        self.assertEqual(r.getheader("Location"), "/?e=token")
+        self.assertIsNone(r.getheader("Set-Cookie"))
+        self.make_token(expiry=int(time.time()) - 5)
+        r, _, _ = self.req("GET", "/setup?token=tok123")
+        self.assertEqual(r.getheader("Location"), "/?e=token")
+
+    def test_first_password_then_login(self):
+        me = self.sign_in_with_token()
+        self.assertFalse(me["hasPassword"])
+        r, _, _ = self.req("GET", "/api/facts")
+        self.assertEqual(r.status, 403)   # password first
+        r, j, _ = self.req("POST", "/api/password", {"new": "short"})
+        self.assertEqual(r.status, 400)
+        r, j, _ = self.req("POST", "/api/password", {"new": "a long enough password"})
+        self.assertEqual(r.status, 200, j)
+        with open(os.path.join(server.DATA, "admin.json")) as f:
+            stored = f.read()
+        self.assertNotIn("a long enough password", stored)
+        r, j, _ = self.req("GET", "/api/facts")
+        self.assertEqual(r.status, 200)
+        self.assertEqual(j["emits"]["done"], ["1"])
+        # Sign out, then sign in with the password.
+        r, _, _ = self.req("POST", "/api/logout", {})
+        self.assertEqual(r.status, 200)
+        self.csrf = ""
+        r, _, _ = self.req("GET", "/api/facts")
+        self.assertEqual(r.status, 401)
+        r, _, _ = self.req("POST", "/api/login", {"password": "wrong password!"})
+        self.assertEqual(r.status, 401)
+        r, _, _ = self.req("POST", "/api/login", {"password": "a long enough password"})
+        self.assertEqual(r.status, 200)
+        _, me, _ = self.req("GET", "/api/me")
+        self.assertTrue(me["auth"])
+        self.assertFalse(me["viaToken"])
+
+    def test_change_password_needs_current(self):
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "first password 1"})
+        r, _, _ = self.req("POST", "/api/password", {"new": "second password 2"})
+        self.assertEqual(r.status, 401)
+        r, _, _ = self.req("POST", "/api/password", {"current": "first password 1", "new": "second password 2"})
+        self.assertEqual(r.status, 200)
+
+    def test_csrf_and_origin(self):
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        good = self.csrf
+        self.csrf = ""
+        r, _, _ = self.req("POST", "/api/run", {"action": "doctor"})
+        self.assertEqual(r.status, 403)   # no CSRF header
+        self.csrf = "forged"
+        r, _, _ = self.req("POST", "/api/run", {"action": "doctor"})
+        self.assertEqual(r.status, 403)
+        self.csrf = good
+        r, _, _ = self.req("POST", "/api/run", {"action": "doctor"}, headers={"Origin": "http://evil.example"})
+        self.assertEqual(r.status, 403)
+        r, _, _ = self.req("POST", "/api/run", {"action": "doctor"}, origin=False)
+        self.assertEqual(r.status, 403)   # neither Origin nor Referer
+        self.assertEqual([c for c in self.fake.calls if c.get("op") == "start"], [])
+        r, j, _ = self.req("POST", "/api/run", {"action": "doctor"})
+        self.assertEqual(r.status, 200)
+        self.assertEqual(j["job"], "abc")
+
+    def test_unknown_and_secret_actions_refused(self):
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        for a in ("password", "uninstall", "secret", "rm -rf /"):
+            r, _, _ = self.req("POST", "/api/run", {"action": a})
+            self.assertEqual(r.status, 400, a)
+        self.assertEqual([c for c in self.fake.calls if c.get("op") == "start"], [])
+
+    def test_login_rate_limit(self):
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        self.cookie = self.csrf = ""
+        for _ in range(server.FAIL_PER_IP):
+            r, _, _ = self.req("POST", "/api/login", {"password": "nope nope nope"})
+            self.assertEqual(r.status, 401)
+        r, _, _ = self.req("POST", "/api/login", {"password": "a long enough password"})
+        self.assertEqual(r.status, 429)   # blocked even with the right password
+
+    def test_reveal_needs_password_again(self):
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        r, j, _ = self.req("POST", "/api/reveal", {"password": "wrong one"})
+        self.assertEqual(r.status, 401)
+        self.assertNotIn("password", [c.get("action") for c in self.fake.calls])
+        r, j, _ = self.req("POST", "/api/reveal", {"password": "a long enough password"})
+        self.assertEqual(r.status, 200)
+        self.assertEqual(j, {"email": "a@example.org", "password": "s3cret-value"})
+
+    def test_password_change_signs_out_others(self):
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        mine, my_csrf = self.cookie, self.csrf
+        self.cookie = self.csrf = ""
+        self.req("POST", "/api/login", {"password": "a long enough password"})
+        other = self.cookie
+        self.cookie, self.csrf = mine, my_csrf
+        r, _, _ = self.req("POST", "/api/password", {"current": "a long enough password", "new": "another long password"})
+        self.assertEqual(r.status, 200)
+        self.cookie = other
+        r, _, _ = self.req("GET", "/api/facts")
+        self.assertEqual(r.status, 401)
+
+    def test_parse_emits(self):
+        e = server.parse_emits("hello\n::bip:: a=1\n::bip:: b=x=y\n::bip:: a=2\n")
+        self.assertEqual(e, {"a": ["1", "2"], "b": ["x=y"]})
+
+    def test_body_too_big(self):
+        self.sign_in_with_token()
+        r, _, _ = self.req("POST", "/api/password", {"new": "x" * (server.MAX_BODY + 10)})
+        self.assertEqual(r.status, 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

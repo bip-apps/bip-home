@@ -10,6 +10,14 @@
 #   BipPic   POST /family/invites   x-api-key: <Immich API key of the family admin>   {"name", "role": "adult"|"kid"}
 #            -> {"url": ".../join/<code>", "approved", "expires_at", ["app_link", "qr_link"]}
 #            Works once, for 2 days (bippic_server/family.py INVITE_HOURS).
+#   Circle   (both apps: one QR code for photos and videos) the same BipPic call with the family
+#            admin's key (bip-home's Immich key is the admin's) plus "videos": true [, "age": 3-17]
+#            -> as above, plus {"videos": true|false, ["videos_problem"]}. BipPic asks BipPlay for the
+#            video half over the private Docker network (POST /invites/internal, shared token
+#            CIRCLE_INVITE_TOKEN, see compose.sh); nothing here talks to BipPlay. The QR code is
+#            BipPic's invite page (qr_link): step 1 photos (2 days), step 2 videos (7 days).
+#            "videos": false (BipPlay unreachable) = a photos-only invite; videos_problem says why.
+#            An older BipPic answers without "videos": photos only too.
 # App links (the QR code):
 #   bipplay://invite?c=<code>&s=<server>[&fp=<sha256>][&k=kid&n=<name>&a=<age>]
 #   bippic://join?s=<server>&c=<code>[&fp=<sha256>]
@@ -49,12 +57,15 @@ print(left + " (" + time.strftime("%a %d %b %H:%M", time.localtime(e)) + ")")' "
 
 invite_usage() {
   cat <<EOF
-Usage: bip invite [bipplay|bippic] [--adult NAME | --kid NAME [--age N]] [--mode lan|tailscale|domain] [--pin PIN]
+Usage: bip invite [circle|bipplay|bippic] [--adult NAME | --kid NAME [--age N]] [--mode lan|tailscale|domain] [--pin PIN]
 
   Makes a one-time QR code for a new person: they scan it in the app (Join a circle > Scan QR code)
   and get their own profile (BipPlay) or account (BipPic).
-  --age N    BipPlay kids: 3 to 17 (turns on "BipPlay picks" for that age)
-  --mode     how their phone reaches the server (default: the best one you have)
+  circle     both apps installed: one QR code for photos and videos (their BipPic account and
+             their BipPlay profile). Needs BipPic's family features (Tailscale or a domain).
+  --age N    kids: 3 to 17 (turns on "BipPlay picks" for that age)
+  --mode     how their phone reaches the server (default: the best one you have; a circle invite
+             always uses the addresses the two servers are set up with)
   --pin      BipPlay's parent PIN, if you set one (else it is asked; or BIP_PARENT_PIN=...)
 
   Your own phone or TV (full access, no new profile)? Use: bip pair
@@ -64,10 +75,16 @@ EOF
 # Default: the installed app, or ask when both are. -> INV_APP
 invite_pick_app() {
   if has_app bipplay && has_app bippic; then
-    local a
-    say "Invite to which app?   1) BipPlay (videos)   2) BipPic (family photos)"
-    ask a "Choose 1 or 2" 1
-    case "$a" in 1|bipplay) INV_APP=bipplay ;; 2|bippic) INV_APP=bippic ;; *) die "Please answer 1 or 2." ;; esac
+    local a def=1
+    if circle_ready; then
+      def=3
+      say "Invite to which app?   1) BipPlay (videos)   2) BipPic (family photos)   3) Both: photos and videos (one QR code)"
+      ask a "Choose 1, 2 or 3" "$def"
+    else
+      say "Invite to which app?   1) BipPlay (videos)   2) BipPic (family photos)"
+      ask a "Choose 1 or 2" "$def"
+    fi
+    case "$a" in 1|bipplay) INV_APP=bipplay ;; 2|bippic) INV_APP=bippic ;; 3|circle|both) INV_APP=circle ;; *) die "Please answer 1, 2 or 3." ;; esac
   elif has_app bipplay; then INV_APP=bipplay
   elif has_app bippic; then INV_APP=bippic
   else die "Neither BipPlay nor BipPic is installed."; fi
@@ -134,21 +151,39 @@ print(json.dumps(o))' "$INV_SERVER" "$name" "$kind" "$age" "$CONF_TZ")"
   INV_SERVER_LINK="$(printf '%s' "$HTTP_BODY" | json_get 'd.get("app_link") or ""')"
 }
 
-invite_create_bippic() { # mode name kind -> sets INV_CODE INV_EXPIRES INV_SERVER_LINK INV_QR_LINK INV_SERVER INV_APPROVED
-  local mode="$1" name="$2" kind="$3" key detail
+invite_create_bippic() { # mode name kind [age videos] -> sets INV_CODE INV_EXPIRES INV_SERVER_LINK INV_QR_LINK INV_SERVER INV_APPROVED
+  # With videos=1 (circle invite) also INV_VIDEOS (1 = the video half was made) and INV_VIDEOS_PROBLEM.
+  local mode="$1" name="$2" kind="$3" age="${4:-}" videos="${5:-0}" key detail body
   INV_SERVER="$(url_photos "$mode")"
   [ -n "$INV_SERVER" ] || die "No BipPic address for '$mode' (see: bip access list)."
   key="$(secret_get IMMICH_API_KEY)"
   [ -n "$key" ] || die "bip-home has no Immich key for BipPic yet: bip apply"
-  http POST "http://127.0.0.1:${CONF_PORT_BIPPIC}/family/invites" "$(json_obj name "$name" role "$kind")" "x-api-key: $key"
+  if [ "$videos" = 1 ]; then
+    body="$(json_obj name "$name" role "$kind" videos @true ${age:+age "@$age"})"
+  else
+    body="$(json_obj name "$name" role "$kind")"
+  fi
+  http POST "http://127.0.0.1:${CONF_PORT_BIPPIC}/family/invites" "$body" "x-api-key: $key"
   detail="$(invite_detail)"
   case "$HTTP_CODE" in
     2*) ;;
     000) die "BipPic doesn't answer (bip status, bip logs bippic)." ;;
     401) die "BipPic didn't accept bip-home's Immich key (bip doctor; a new key: bip secret set IMMICH_API_KEY)." ;;
+    403) [ "$videos" = 1 ] && die "BipPic refused: only the family admin can invite to videos too (${detail:-HTTP 403}). Make it in the BipPic app (admin > Photos and videos)."
+         die "BipPic refused the invite (${detail:-HTTP 403})." ;;
     404|405) die "BipPic's family features are off. They need Tailscale or a domain: bip access add tailscale" ;;
+    409) [ "$videos" = 1 ] && die "BipPic isn't linked to BipPlay yet: bip apply (or bip update), then try again."
+         die "BipPic refused the invite (HTTP 409${detail:+: $detail})." ;;
     *) die "BipPic refused the invite (HTTP $HTTP_CODE${detail:+: $detail})." ;;
   esac
+  INV_VIDEOS=0; INV_VIDEOS_PROBLEM=""
+  if [ "$videos" = 1 ]; then
+    case "$(printf '%s' "$HTTP_BODY" | json_get 'd.get("videos")' 2>/dev/null)" in True|true) INV_VIDEOS=1 ;; esac
+    INV_VIDEOS_PROBLEM="$(printf '%s' "$HTTP_BODY" | json_get 'd.get("videos_problem") or ""' 2>/dev/null || true)"
+    if [ "$INV_VIDEOS" != 1 ] && [ -z "$INV_VIDEOS_PROBLEM" ]; then
+      INV_VIDEOS_PROBLEM="This BipPic server doesn't make circle invites yet: photos only (bip update)."
+    fi
+  fi
   INV_CODE="$(printf '%s' "$HTTP_BODY" | json_get 'd.get("code") or d["url"].rstrip("/").rsplit("/", 1)[-1]')"
   INV_EXPIRES="$(printf '%s' "$HTTP_BODY" | json_get 'd.get("expires_at") or ""')"
   INV_SERVER_LINK="$(printf '%s' "$HTTP_BODY" | json_get 'd.get("app_link") or ""')"
@@ -159,10 +194,12 @@ invite_create_bippic() { # mode name kind -> sets INV_CODE INV_EXPIRES INV_SERVE
 cmd_invite() {
   local app="" name="" kind="" age="" mode="" pin="${BIP_PARENT_PIN:-}"
   INV_APP=""; INV_QR_LINK=""; INV_CODE=""; INV_EXPIRES=""; INV_SERVER_LINK=""; INV_SERVER=""; INV_APPROVED=""
+  INV_VIDEOS=0; INV_VIDEOS_PROBLEM=""
   while [ $# -gt 0 ]; do
     case "$1" in
       bipplay|play|videos) app=bipplay ;;
       bippic|pic|photos) app=bippic ;;
+      circle|both|all) app=circle ;;
       --kid|--adult|--age|--mode|--pin)
         [ $# -ge 2 ] || die "$1 needs a value (bip invite --help)."
         case "$1" in
@@ -180,11 +217,22 @@ cmd_invite() {
   done
 
   [ -n "$app" ] || { invite_pick_app; app="$INV_APP"; }
-  has_app "$app" || die "$app isn't installed here."
+  local vmode=""
+  if [ "$app" = circle ]; then
+    has_circle || die "A circle invite (photos and videos) needs both BipPlay and BipPic on this server."
+    circle_ready || die "Circle invites need BipPic's family features (passkeys): Tailscale or your own domain. Add one: bip access add tailscale"
+  else
+    has_app "$app" || die "$app isn't installed here."
+  fi
 
   # How the new phone reaches the server.
   case "$mode" in home|wifi) mode=lan ;; esac
-  if [ -z "$mode" ]; then
+  if [ "$app" = circle ]; then
+    # The servers put their own addresses in a circle invite: BipPic's family address (photos)
+    # and BIPPLAY_PUBLIC_URL (videos, the best BipPlay address). --mode can't change them.
+    [ -z "$mode" ] || [ "$mode" = "$(passkey_mode)" ]       || die "A circle invite uses BipPic's family address ($(bippic_family_url)); --mode $mode is for one app: bip invite bipplay --mode $mode"
+    mode="$(passkey_mode)"; vmode="$(best_play_mode)"
+  elif [ -z "$mode" ]; then
     if [ "$app" = bipplay ]; then mode="$(best_play_mode)"; else mode="$(passkey_mode)"; fi
   fi
   if [ "$app" = bippic ] && [ -z "$(passkey_mode)" ]; then
@@ -200,7 +248,7 @@ cmd_invite() {
     ask name "First name of the person you invite" ""
     local k; ask k "Is $name an adult or a kid? (adult/kid)" adult
     case "$k" in a|adult|A|Adult) kind=adult ;; k|kid|K|Kid|child) kind=kid ;; *) die "Please answer adult or kid." ;; esac
-    if [ "$kind" = kid ] && [ "$app" = bipplay ] && [ -z "$age" ]; then
+    if [ "$kind" = kid ] && [ "$app" != bippic ] && [ -z "$age" ]; then
       ask age "Age (3 to 17, Enter to skip)" ""
     fi
   fi
@@ -213,16 +261,29 @@ cmd_invite() {
     [ "$app" = bippic ] && { dim "  (BipPic doesn't use the age.)"; age=""; }
   fi
 
-  local fp="" ours link app_name="BipPlay"
+  local fp="" ours link app_name="BipPlay" reach
   [ "$mode" = lan ] && { fp="$(lan_cert_fp)"; [ -n "$fp" ] || die "The Home Wi-Fi certificate is missing: bip access add lan"; }
   if [ "$app" = bipplay ]; then
     invite_create_bipplay "$mode" "$name" "$kind" "$age" "$pin"
     ours="bipplay://invite?c=$(urlenc "$INV_CODE")&s=$(urlenc "$INV_SERVER")"
     [ "$kind" = kid ] && ours="$ours&k=kid&n=$(urlenc "$name")${age:+&a=$age}"
+  elif [ "$app" = circle ]; then
+    app_name="photos and videos"
+    invite_create_bippic "$mode" "$name" "$kind" "$age" 1
+    ours="bippic://join?s=$(urlenc "$INV_SERVER")&c=$(urlenc "$INV_CODE")"
   else
     app_name="BipPic"
     invite_create_bippic "$mode" "$name" "$kind"
     ours="bippic://join?s=$(urlenc "$INV_SERVER")&c=$(urlenc "$INV_CODE")"
+  fi
+  # A circle invite whose video half couldn't be made is a BipPic invite (photos only).
+  if [ "$app" = circle ] && [ "$INV_VIDEOS" != 1 ]; then
+    warn "${INV_VIDEOS_PROBLEM:-Photos only: BipPlay's half couldn't be made.}"
+    app=bippic; app_name="BipPic"; vmode=""
+  fi
+  reach="$(invite_reach_text "$mode")"
+  if [ -n "$vmode" ] && [ "$vmode" != "$mode" ]; then
+    reach="Photos: $reach Videos: $(invite_reach_text "$vmode")"
   fi
   link="$(invite_link "$INV_SERVER_LINK" "$ours" "$fp")"
   # BipPic: the QR code is the server's web invite page (qr_link): a phone camera opens it (download
@@ -233,6 +294,12 @@ cmd_invite() {
     "$INV_SERVER"/*) qr="${INV_QR_LINK%%#*}"; [ -n "$fp" ] && qr="$qr#fp=$fp" ;;
   esac
 
+  emit invite_app "$app"; emit invite_name "$name"; emit invite_kind "$kind"; emit invite_qr "$qr"
+  emit invite_link "$link"; emit invite_code "$INV_CODE"; emit invite_server "$INV_SERVER"
+  [ -n "$INV_EXPIRES" ] && emit invite_valid "$(invite_expiry "$INV_EXPIRES")"
+  emit invite_reach "$reach"
+  [ "$app" = circle ] && emit invite_videos 1
+  [ -n "$INV_VIDEOS_PROBLEM" ] && emit invite_problem "$INV_VIDEOS_PROBLEM"
   step "Invite $name ($kind) to $app_name"
   show_qr "$qr"
   command -v qrencode >/dev/null 2>&1 || warn "No QR code: install qrencode (sudo apt install qrencode), or send the link below."
@@ -241,9 +308,22 @@ cmd_invite() {
   say "  Code:    $INV_CODE"
   if [ -n "$INV_EXPIRES" ]; then say "  Valid:   works once, expires in $(invite_expiry "$INV_EXPIRES")"
   else say "  Valid:   works once."; fi
+  [ "$app" = circle ] && say "           (that is the photos part; the videos part lasts 7 days)"
   say "  Address: $INV_SERVER"
+  [ "$app" = circle ] && say "  Videos:  $(url_play "$vmode")"
   say ""
   say "  ${C_B}On the new phone${C_0}"
+  if [ "$app" = circle ]; then
+    say "   1. Scan the code above with the phone's camera: the page offers BipPic (photos) and BipPlay (videos)."
+    say "   2. In BipPic tap ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0} (or \"Open in BipPic\" on the page), and scan it again."
+    say "      They create their account and their passkey (fingerprint or face, no password)."
+    say "   3. Then BipPic offers \"Also join videos in BipPlay\" (or step 2 on the page): install BipPlay, it opens ${name}'s profile."
+    say "   4. $reach"
+    [ "$kind" = kid ] && say "   Kids rules (channels, daily time, bedtime): in BipPlay on your phone, in ${name}'s profile."
+    say ""
+    dim "  Your own phone or TV instead (full access, no new profile)? Use: bip pair"
+    return 0
+  fi
   if [ "$qr" != "$link" ]; then
     say "   1. Scan the code above with the phone's camera: the page offers BipPic (also at $(invite_get_app_text "$app"))."
     say "   2. In BipPic tap ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0} (or \"Open in BipPic\" on the page), and scan it again."
@@ -251,7 +331,7 @@ cmd_invite() {
     say "   1. Install $app_name: $(invite_get_app_text "$app")"
     say "   2. Open it, tap ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0}, and scan the code above."
   fi
-  say "   3. $(invite_reach_text "$mode")"
+  say "   3. $reach"
   if [ "$app" = bipplay ]; then
     say "   BipPlay works right away; it joins your server the first time it reaches it, and opens ${name}'s profile."
     [ "$kind" = kid ] && say "   Kids rules (channels, daily time, bedtime): in BipPlay on your phone, in ${name}'s profile."

@@ -7,6 +7,9 @@
 #   curl -fsSL -o install.sh https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh
 #   less install.sh && bash install.sh
 #
+# Then you finish in your browser (a link and a QR code are printed), or in the terminal:
+#   bash install.sh --web    finish in the browser (the default when there's no terminal to answer)
+#   bash install.sh --cli    answer the four questions here instead
 # Unattended (tests, scripts): bash install.sh --yes with BIP_EMAIL, BIP_TZ, BIP_APPS
 # (bipplay|bippic|both), BIP_ACCESS (home|tailscale|domain), and optional BIP_* settings (README).
 # MIT License - https://github.com/bip-apps/bip-home
@@ -20,10 +23,13 @@ say()  { printf '%s\n' "$*"; }
 warn() { printf '  [!] %s\n' "$*" >&2; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
+FINISH=""   # web | cli
 for a in "$@"; do
   case "$a" in
     --yes|-y) export BIP_YES=1 ;;
-    --help|-h) sed -n '2,12p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
+    --web) FINISH=web ;;
+    --cli) FINISH=cli ;;
+    --help|-h) sed -n '2,16p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
   esac
 done
 
@@ -114,11 +120,32 @@ BIN_DIR="${BIP_BIN_DIR:-/usr/local/bin}"
 mkdir -p "$BIP_HOME/app" "$BIN_DIR"
 rm -rf "$BIP_HOME/app.new"; mkdir -p "$BIP_HOME/app.new"
 cp -R "$src/bin" "$src/lib" "$BIP_HOME/app.new/"
+[ -d "$src/web" ] && cp -R "$src/web" "$BIP_HOME/app.new/"
 [ -f "$src/VERSION" ] && cp "$src/VERSION" "$BIP_HOME/app.new/"
 chmod 755 "$BIP_HOME/app.new/bin/bip"
 rm -rf "$BIP_HOME/app"; mv "$BIP_HOME/app.new" "$BIP_HOME/app"
 ln -sf "$BIP_HOME/app/bin/bip" "$BIN_DIR/bip"
 chmod 755 "$BIP_HOME"
 
-# --- 6. The questions and the rest: `bip setup` -------------------------------------------------
-exec "$BIP_HOME/app/bin/bip" setup "$@"
+# --- 6. The questions and the rest: in the browser (`bip web`) or here (`bip setup`) ----------------
+if [ -z "$FINISH" ]; then
+  if [ "${BIP_YES:-0}" = 1 ]; then FINISH=cli
+  elif [ -f "$BIP_HOME/.setup-done" ]; then FINISH=cli          # already installed: re-run the terminal setup
+  elif [ -r /dev/tty ] && { : </dev/tty; } 2>/dev/null; then
+    say ""
+    say "Where do you want to answer the four questions?"
+    say "  1) In a browser, on your phone or computer (easiest: a QR code to scan)"
+    say "  2) Here, in this terminal"
+    printf 'Choose 1 or 2 [1]: ' >/dev/tty
+    IFS= read -r a </dev/tty || a=""
+    case "$a" in 2) FINISH=cli ;; *) FINISH=web ;; esac
+  else
+    FINISH=web
+  fi
+fi
+args=()
+for a in "$@"; do case "$a" in --web|--cli) ;; *) args+=("$a") ;; esac; done
+if [ "$FINISH" = web ]; then
+  exec "$BIP_HOME/app/bin/bip" web --first-run
+fi
+exec "$BIP_HOME/app/bin/bip" setup "${args[@]}"

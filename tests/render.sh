@@ -25,7 +25,7 @@ for apps in "bipplay" "bippic" "bipplay bippic"; do
     d="$tmp/$(echo "$apps-$access" | tr ' ' '_')"; mkdir -p "$d"
     (
       export BIP_HOME="$d"
-      for f in common compose access bipplay bippic invite backup update doctor; do . "$here/lib/$f.sh"; done
+      for f in common compose access bipplay bippic invite backup update doctor web; do . "$here/lib/$f.sh"; done
       conf_load; CONF_APPS="$apps"; CONF_ACCESS="$access"; BIP_UID="$(id -u)"
       mkdir -p "$d/src/BipPlay/server" "$d/src/BipPic/server" "$d/certs"
       secret_set IMMICH_API_KEY dummy-key-for-render-test
@@ -47,6 +47,28 @@ for apps in "bipplay" "bippic" "bipplay bippic"; do
         want=""; has_access lan && want="$fp"
         grep -qx "${e##*:}_TLS_FINGERPRINT=$want" "${e%%:*}" || { echo "${e##*:}_TLS_FINGERPRINT wrong"; exit 1; }
       done
+      # Circle invites: only with both apps; one token (64 hex) in both env files, kept when
+      # rendering again; BipPic reaches BipPlay by container name on the private network.
+      # (Values are compared, never printed.)
+      t1="$(sed -n 's/^BIPPIC_BIPPLAY_INVITE_TOKEN=//p' "$d/run/bippic.env" 2>/dev/null)"
+      t2="$(sed -n 's/^BIPPLAY_INVITE_PAGE_TOKEN=//p' "$d/run/bipplay.env" 2>/dev/null)"
+      if has_circle; then
+        [ "${#t1}" = 64 ] && [ "$t1" = "$t2" ] && [ "$t1" = "$(secret_get CIRCLE_INVITE_TOKEN)" ] || { echo "circle token wrong"; exit 1; }
+        grep -qx "BIPPIC_BIPPLAY_URL=http://biprendertest-bipplay:8787" "$d/run/bippic.env" || { echo "BIPPIC_BIPPLAY_URL wrong"; exit 1; }
+        want=""; [ -n "$(passkey_mode)" ] && want="$(url_photos "$(passkey_mode)")"
+        grep -qx "BIPPLAY_INVITE_PAGE_URL=$want" "$d/run/bipplay.env" || { echo "BIPPLAY_INVITE_PAGE_URL wrong"; exit 1; }
+        grep -q "^BIPPLAY_PUBLIC_URL=https://" "$d/run/bipplay.env" || { echo "BIPPLAY_PUBLIC_URL missing"; exit 1; }
+        # The BipPic family address the BipPlay env points at is the one BipPic itself announces.
+        if [ -n "$want" ]; then grep -qx "BIPPIC_PUBLIC_URL=$want" "$d/run/bippic.env" || { echo "photo addresses differ"; exit 1; }; fi
+        [ -z "$(update_settings)" ] || { echo "rendering again changed the env files"; exit 1; }
+        [ "$(sed -n 's/^BIPPIC_BIPPLAY_INVITE_TOKEN=//p' "$d/run/bippic.env")" = "$t1" ] || { echo "circle token rotated"; exit 1; }
+        # An install from before circle invites: `bip update` adds the settings (reported as changed).
+        sed -i '/^BIPPIC_BIPPLAY_/d' "$d/run/bippic.env"; sed -i '/^BIPPLAY_INVITE_PAGE_/d' "$d/run/bipplay.env"
+        [ "$(update_settings)" = " bippic bipplay" ] || { echo "update didn't add the circle settings"; exit 1; }
+        [ "$(sed -n 's/^BIPPLAY_INVITE_PAGE_TOKEN=//p' "$d/run/bipplay.env")" = "$t1" ] || { echo "circle token rotated on update"; exit 1; }
+      else
+        [ -z "$t1$t2" ] && [ -z "$(secret_get CIRCLE_INVITE_TOKEN)" ] || { echo "circle settings with one app"; exit 1; }
+      fi
       echo "ok   apps=[$apps] access=[$access] services: $(docker compose -f "$d/docker-compose.yml" config --services | tr '\n' ' ')"
     ) || { echo "FAIL apps=[$apps] access=[$access]"; fails=$((fails + 1)); }
   done

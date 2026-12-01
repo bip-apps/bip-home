@@ -18,6 +18,9 @@ warn()  { printf '  %s[!]%s %s\n' "$C_Y" "$C_0" "$*" >&2; }
 bad()   { printf '  %s[x]%s %s\n' "$C_R" "$C_0" "$*" >&2; }
 die()   { printf '\n%sError:%s %s\n' "$C_R" "$C_0" "$*" >&2; exit 1; }
 dim()   { printf '%s%s%s\n' "$C_D" "$*" "$C_0"; }
+# Machine-readable lines for the admin page ("::bip:: key=value"), only when it runs the command
+# (its helper sets BIP_EMIT=1). The terminal output is unchanged.
+emit()  { [ "${BIP_EMIT:-0}" = 1 ] && printf '::bip:: %s=%s\n' "$1" "$2"; return 0; }
 
 # Show only the start of a secret ("abcd…(64 chars)").
 mask() { local s="${1:-}"; [ -z "$s" ] && { printf '(empty)'; return; }; printf '%s…(%d chars)' "${s:0:4}" "${#s}"; }
@@ -80,7 +83,7 @@ DATA_DIR_DEFAULT="$BIP_HOME/data"
 CONF_KEYS="EMAIL TZ APPS ACCESS PROJECT PREFIX NETWORK BIN_DIR DATA_DIR PHOTOS_DIR BACKUP_DIR BACKUP_KEEP
  PORT_BIPPLAY PORT_BIPPIC PORT_POCKETID PORT_IMMICH PORT_PROXY LAN_BIND LAN_IP LAN_PORT_PLAY LAN_PORT_PHOTOS
  TS_NAME TS_PORT_PLAY TS_PORT_PHOTOS TS_PORT_AUTH DOMAIN_PHOTOS DOMAIN_AUTH DOMAIN_PLAY
- NO_TAILSCALE NO_CRON IMMICH_RELEASE BIPPLAY_REPO BIPPIC_REPO BIPPIC_PRIMARY_URL"
+ NO_TAILSCALE NO_CRON IMMICH_RELEASE BIPPLAY_REPO BIPPIC_REPO BIPPIC_PRIMARY_URL WEB_PORT WEB_BIND WEB_UID"
 
 conf_defaults() {
   : "${CONF_EMAIL:=}"
@@ -117,6 +120,9 @@ conf_defaults() {
   : "${CONF_BIPPLAY_REPO:=https://github.com/bip-apps/BipPlay.git}"
   : "${CONF_BIPPIC_REPO:=https://github.com/bip-apps/BipPic.git}"
   : "${CONF_BIPPIC_PRIMARY_URL:=}"
+  : "${CONF_WEB_PORT:=8090}"        # admin page (bip web), on the home-network address only
+  : "${CONF_WEB_BIND:=}"            # empty = the LAN address; tests use 127.0.0.1
+  : "${CONF_WEB_UID:=10790}"        # user of the admin page's container
 }
 
 # Environment (BIP_<KEY>) wins over the saved file, so a test can override anything.

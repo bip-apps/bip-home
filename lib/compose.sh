@@ -41,6 +41,27 @@ lan_cert_fp() { # SHA-256 of the LAN certificate (DER), lowercase hex without co
   openssl x509 -in "$BIP_HOME/certs/lan.crt" -outform DER | openssl dgst -sha256 -r | cut -d' ' -f1
 }
 
+# Home Wi-Fi link for BipPic: the app trusts exactly this certificate (its fingerprint is in the link).
+bippic_connect_link() { # photos-address fingerprint
+  printf 'bippic://connect?u=%s&fp=%s' "$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$1")" "$2"
+}
+
+# --- Circle invites (one QR code for BipPic photos and BipPlay videos) -------------------------
+# Only when both apps are installed. The two servers talk over bip-home's private Docker network
+# (no published port): BipPic calls BipPlay at http://<prefix>bipplay:8787 with a shared token,
+# CIRCLE_INVITE_TOKEN, made once with openssl and kept in secrets/secrets.env (never printed).
+has_circle() { has_app bipplay && has_app bippic; }
+circle_token() { secret CIRCLE_INVITE_TOKEN gen_hex 32; }
+# BipPic's https address for the family (its invite pages); empty while its family features are off
+# (they need Tailscale or a domain, and the Immich key bip-home makes on the first `bip apply`).
+bippic_family_url() {
+  local mode; mode="$(passkey_mode)"
+  [ -n "$mode" ] && [ -n "$(secret_get IMMICH_API_KEY)" ] && url_photos "$mode"
+  return 0
+}
+# A circle invite can be made: both apps, and BipPic's family features are on.
+circle_ready() { has_circle && [ -n "$(bippic_family_url)" ]; }
+
 need_caddy() {
   has_access lan && return 0
   has_app bippic && { has_access tailscale || has_access domain; } && return 0
@@ -75,6 +96,14 @@ BIPPLAY_PUBLIC_URL=$( [ -n "$mode" ] && url_play "$mode" )
 # Home Wi-Fi certificate (SHA-256 of DER, hex): the server adds it (&fp=) to links for the home address.
 BIPPLAY_TLS_FINGERPRINT=${fp}
 EOF
+  if has_circle; then
+    # Circle invites with BipPic (same server): BipPic's invite pages ask BipPlay over the private
+    # network with this token. INVITE_PAGE_URL stays empty while BipPic's family features are off.
+    {
+      echo "BIPPLAY_INVITE_PAGE_TOKEN=$(circle_token)"
+      echo "BIPPLAY_INVITE_PAGE_URL=$(bippic_family_url)"
+    } >>"$RUN_DIR/bipplay.env"
+  fi
 }
 
 render_env_pocketid() {
@@ -103,6 +132,11 @@ render_env_bippic() {
     echo "TZ=${CONF_TZ}"
     # Home Wi-Fi certificate (SHA-256 of DER, hex; empty = no Home Wi-Fi): the server adds it to its app links.
     echo "BIPPIC_TLS_FINGERPRINT=${fp}"
+    if has_circle; then
+      # Circle invites (one QR code for photos and videos): BipPlay on the private Docker network.
+      echo "BIPPIC_BIPPLAY_URL=http://$(cname bipplay):8787"
+      echo "BIPPIC_BIPPLAY_INVITE_TOKEN=$(circle_token)"
+    fi
     if [ -n "$mode" ] && [ -n "$immich_key" ]; then
       # Family features (invites, passkeys, TV links) need https addresses and Pocket ID.
       echo "BIPPIC_IMMICH_ADMIN_KEY=${immich_key}"
@@ -294,6 +328,8 @@ EOF
 
 EOF
     fi
+    # One private network for all bip-home services (made once by ensure_network). BipPic reaches
+    # BipPlay on it for circle invites; nothing more is published than the ports above.
     cat <<EOF
 networks:
   bip:

@@ -226,6 +226,7 @@ bippic_passkey_link() {
   local out
   out="$(docker exec "$(cname pocket-id)" /app/pocket-id one-time-access-token "$CONF_EMAIL" 2>/dev/null | grep -o 'https://[^ ]*/lc/[^ ]*' | head -n1)"
   [ -n "$out" ] || { warn "Couldn't make a sign-in link. Try: bip passkey"; return 1; }
+  emit passkey_link "$out"
   cat <<EOF
 
   ${C_B}Add your passkey (one time, about 1 minute)${C_0}

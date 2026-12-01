@@ -29,14 +29,18 @@ cmd_pair() {
   [ -n "$url" ] || die "No BipPlay address for '$mode'."
   [ "$mode" = lan ] && fp="$(lan_cert_fp)"
   container_running "$(cname bipplay)" || die "BipPlay isn't running (bip status)."
-  docker exec -i "$(cname bipplay)" python - "$url" "$fp" <<'PY'
+  docker exec -i "$(cname bipplay)" python - "$url" "$fp" "${BIP_EMIT:-0}" <<'PY'
 import os, sys
 from bipplay_server.pairing import PairingCodes, pair_link, pretty
-url, fp = sys.argv[1], sys.argv[2]
+url, fp, emit = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 codes = PairingCodes(os.path.join(os.environ.get("BIPPLAY_DATA", "/data"), "pair-codes.json"))
 code, ttl = codes.create()
 link = pair_link(url, code) + (f"&fp={fp}" if fp else "")
+if emit:  # for the admin page (bip web), which draws its own QR code
+    print(f"::bip:: pair_link={link}\n::bip:: pair_code={pretty(code)}\n::bip:: pair_url={url}\n::bip:: pair_minutes={ttl // 60}")
 try:
+    if emit:
+        raise ImportError
     import qrcode
     qr = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
     qr.add_data(link)

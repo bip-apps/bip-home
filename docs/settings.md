@@ -33,7 +33,7 @@ command overrides the saved value for that command.
 |---|---|---|
 | `BIP_PROJECT` | `bip-home` | Docker Compose project name |
 | `BIP_PREFIX` | `bip-` | container name prefix |
-| `BIP_NETWORK` | `bip-home` | Docker network shared with Immich |
+| `BIP_NETWORK` | `bip-home` | private Docker network shared with Immich (and by BipPic and BipPlay for circle invites; nothing on it is published) |
 | `BIP_PORT_BIPPLAY` | `8787` | BipPlay |
 | `BIP_PORT_BIPPIC` | `8791` | BipPic server |
 | `BIP_PORT_POCKETID` | `1411` | Pocket ID |
@@ -43,6 +43,14 @@ command overrides the saved value for that command.
 | `BIP_LAN_PORT_PLAY` / `_PHOTOS` | `7443` / `7444` | Home Wi-Fi HTTPS ports (on the home address) |
 | `BIP_LAN_IP` | detected | home address put in the certificate |
 | `BIP_LAN_BIND` | the home address | address the Home Wi-Fi ports listen on |
+
+## Admin page (`bip web`)
+
+| Variable | Default | |
+|---|---|---|
+| `BIP_WEB_PORT` | `8090` | port of the admin page |
+| `BIP_WEB_BIND` | the home address | address it listens on (must be a private home-network address, or `127.0.0.1`) |
+| `BIP_WEB_UID` | `10790` | user the page's container runs as (owns `$BIP_HOME/web/data`) |
 
 ## Versions and sources
 
@@ -65,6 +73,23 @@ command overrides the saved value for that command.
 | `BIP_HEALTH_TIMEOUT` | seconds `bip update` waits for BipPlay to be healthy (default 600) |
 | `BIP_FORCE_REBUILD=1` | `bip update` rebuilds even when the code didn't change |
 | `BIP_CONFIRM_DELETE=DELETE` | with `bip uninstall --delete-data --yes` |
+| `BIP_WEB_NO_SYSTEMD=1` | `bip web` starts its helper as a background process instead of a systemd service |
 
 `tests/render.sh` renders every apps/access combination and validates the compose file and the Caddyfile without
-starting anything.
+starting anything; it also checks the circle-invite settings (one token in both env files, kept when rendering
+again, added to older env files). `tests/invite.sh` runs `bip invite circle` against a fake BipPic server on
+127.0.0.1 (no containers).
+
+## Generated settings for circle invites (both apps)
+
+Written by `bip apply` / `bip update` into `/opt/bip-home/run/*.env` (don't edit them; the token is in
+`secrets/secrets.env` as `CIRCLE_INVITE_TOKEN`, made once with `openssl rand -hex 32` and never rotated or printed):
+
+| File | Setting | Value |
+|---|---|---|
+| `bippic.env` | `BIPPIC_BIPPLAY_URL` | `http://<prefix>bipplay:8787` (private Docker network) |
+| `bippic.env` | `BIPPIC_BIPPLAY_INVITE_TOKEN` | the shared token |
+| `bipplay.env` | `BIPPLAY_INVITE_PAGE_TOKEN` | the same token |
+| `bipplay.env` | `BIPPLAY_INVITE_PAGE_URL` | BipPic's family address (`BIPPIC_PUBLIC_URL`); empty while BipPic's family features are off (Home Wi-Fi only) |
+| `bipplay.env` | `BIPPLAY_PUBLIC_URL` | BipPlay's address as phones reach it (already set before) |
+| both | `*_TLS_FINGERPRINT` | the Home Wi-Fi certificate (same file for both apps), empty without Home Wi-Fi |
