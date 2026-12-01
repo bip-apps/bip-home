@@ -7,6 +7,11 @@
 at home. Setting one up by hand takes an hour or two of copy-pasting. bip-home does it for you: it asks four
 questions, installs everything, and ends with a QR code to scan with your phone.
 
+> **Free, open source, no warranty.** bip-home is free forever: no ads, no telemetry, no payments, no
+> account with us. It is provided "as is", without warranty: it changes the computer it runs on, so read it
+> first, run it at your own risk, and keep your own backups.
+> [Legal notice](LEGAL.md) · [Privacy](#privacy) · [Security](SECURITY.md) · [License (MIT)](LICENSE)
+
 ## Easiest way: set up in your browser
 
 Type **one command** on the server (the computer that will stay on):
@@ -303,3 +308,6 @@ bip uninstall --delete-data   # also deletes everything in /opt/bip-home (asks y
 bip-home is MIT-licensed (see [LICENSE](LICENSE)). It installs BipPlay (GPL-3.0), BipPic (AGPL-3.0), Immich
 (AGPL-3.0), Pocket ID (BSD-2-Clause), Caddy (Apache-2.0), cloudflared (Apache-2.0) and Tailscale, each under its own
 license, from their official sources.
+
+No warranty, trademarks and your responsibility: [LEGAL.md](LEGAL.md). Security problems: please report them
+privately, see [SECURITY.md](SECURITY.md). Questions and bugs: [GitHub Issues](https://github.com/bip-apps/bip-home/issues).
