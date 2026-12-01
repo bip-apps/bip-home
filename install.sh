@@ -10,6 +10,9 @@
 # Then you finish in your browser (a link and a QR code are printed), or in the terminal:
 #   bash install.sh --web    finish in the browser (the default when there's no terminal to answer)
 #   bash install.sh --cli    answer the four questions here instead
+#   bash install.sh --web --unattended   no questions here at all; starts the page without printing a link
+#                            (sign in later with: sudo bip web)
+#   bash install.sh --box    a "Bip box" (docs/box.md): --web --unattended, then `bip box enable`
 # Unattended (tests, scripts): bash install.sh --yes with BIP_EMAIL, BIP_TZ, BIP_APPS
 # (bipplay|bippic|both), BIP_ACCESS (home|tailscale|domain), and optional BIP_* settings (README).
 # MIT License - https://github.com/bip-apps/bip-home
@@ -24,12 +27,15 @@ warn() { printf '  [!] %s\n' "$*" >&2; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 FINISH=""   # web | cli
+UNATTENDED=0 BOX=0
 for a in "$@"; do
   case "$a" in
     --yes|-y) export BIP_YES=1 ;;
     --web) FINISH=web ;;
     --cli) FINISH=cli ;;
-    --help|-h) sed -n '2,16p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
+    --unattended) UNATTENDED=1; FINISH=web ;;
+    --box) BOX=1; UNATTENDED=1; FINISH=web ;;
+    --help|-h) sed -n '2,19p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
   esac
 done
 
@@ -61,7 +67,7 @@ if [ "$(id -u)" != 0 ] && [ "${BIP_ALLOW_USER:-0}" != 1 ]; then
     self="$(mktemp /tmp/bip-install.XXXXXX.sh)"
     curl -fsSL "$BIP_INSTALL_URL" -o "$self" || die "Couldn't download the installer again."
   fi
-  if [ -r /dev/tty ]; then exec sudo -E bash "$self" "$@" </dev/tty; else exec sudo -E bash "$self" "$@"; fi
+  if [ "$UNATTENDED" = 0 ] && [ -r /dev/tty ]; then exec sudo -E bash "$self" "$@" </dev/tty; else exec sudo -E bash "$self" "$@"; fi
 fi
 
 # --- 3. Resources ---------------------------------------------------------------------------
@@ -81,7 +87,7 @@ if [ -n "$missing" ]; then
     say "Installing:$missing"
     export DEBIAN_FRONTEND=noninteractive
     # shellcheck disable=SC2086  # word splitting of the package list is wanted
-    apt-get update -qq && apt-get install -y -qq $missing ca-certificates >/dev/null || die "apt-get install failed."
+    apt-get -o DPkg::Lock::Timeout=600 update -qq && apt-get -o DPkg::Lock::Timeout=600 install -y -qq $missing ca-certificates >/dev/null || die "apt-get install failed."
   else
     for t in $missing; do [ "$t" = qrencode ] || die "Please install: $t"; done
   fi
@@ -144,7 +150,13 @@ if [ -z "$FINISH" ]; then
   fi
 fi
 args=()
-for a in "$@"; do case "$a" in --web|--cli) ;; *) args+=("$a") ;; esac; done
+for a in "$@"; do case "$a" in --web|--cli|--unattended|--box) ;; *) args+=("$a") ;; esac; done
+if [ "$BOX" = 1 ]; then
+  exec "$BIP_HOME/app/bin/bip" box enable        # the page + the setup code from bip-box.txt (docs/box.md)
+fi
+if [ "$FINISH" = web ] && [ "$UNATTENDED" = 1 ]; then
+  exec "$BIP_HOME/app/bin/bip" web --first-run --no-link
+fi
 if [ "$FINISH" = web ]; then
   exec "$BIP_HOME/app/bin/bip" web --first-run
 fi

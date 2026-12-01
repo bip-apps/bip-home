@@ -52,6 +52,13 @@ command overrides the saved value for that command.
 | `BIP_WEB_BIND` | the home address | address it listens on (must be a private home-network address, or `127.0.0.1`) |
 | `BIP_WEB_UID` | `10790` | user the page's container runs as (owns `$BIP_HOME/web/data`) |
 
+## Bip box (`bip box`, [box.md](box.md))
+
+| Variable | Default | |
+|---|---|---|
+| `BIP_BOX_CODE_TTL` | `259200` (72 hours) | how long the setup code works after each start of the box |
+| `BIP_BOX_USER` | `bip` | the account an `ssh_key=` from `bip-box.txt` is added to |
+
 ## Versions and sources
 
 | Variable | Default |
@@ -74,11 +81,14 @@ command overrides the saved value for that command.
 | `BIP_FORCE_REBUILD=1` | `bip update` rebuilds even when the code didn't change |
 | `BIP_CONFIRM_DELETE=DELETE` | with `bip uninstall --delete-data --yes` |
 | `BIP_WEB_NO_SYSTEMD=1` | `bip web` starts its helper as a background process instead of a systemd service |
+| `BIP_BOX_ROOT=DIR` | `bip box` reads and writes its system files (`/etc`, `/boot/firmware`, `/run/issue.d`) under `DIR` |
+| `BIP_BOX_FILES="A B"` | where `bip box` looks for `bip-box.txt` (default: `/boot/firmware`, `/boot`, `/etc`) |
 
 `tests/render.sh` renders every apps/access combination and validates the compose file and the Caddyfile without
 starting anything; it also checks the circle-invite settings (one token in both env files, kept when rendering
 again, added to older env files). `tests/invite.sh` runs `bip invite circle` against a fake BipPic server on
-127.0.0.1 (no containers).
+127.0.0.1 (no containers). `tests/box.sh` checks `bip box` (bip-box.txt, the setup code, the files `bip box enable`
+writes) in a temporary folder; `tests/test_box.py` checks the cloud-init files in `box/` (`python -m pytest tests`).
 
 ## Generated settings for circle invites (both apps)
 

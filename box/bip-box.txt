@@ -1,0 +1,14 @@
+# Bip box settings (bip-home, docs/box.md). Lines starting with # are notes.
+#
+# 1. YOUR SETUP CODE. You type it once, on http://bip.local:8090, to start setting up the box.
+#    Choose 10 or more letters and numbers (spaces, dashes and capitals don't matter), for example
+#    three words you like and a number. Don't reuse a password. Write it down.
+#    Leave it empty and the box makes one and writes it here (to read it: turn the box off, put the
+#    card or SSD in your computer, open this file; or plug a screen into the box).
+#    It works once, for 72 hours after the box starts. Once you've chosen your admin password, the
+#    box erases it from this file.
+setup_code=
+
+# 2. OPTIONAL, only if you use SSH: your public key (one line, "ssh-ed25519 AAAA... you@laptop").
+#    It lets that key sign in as "bip". Passwords never work over SSH on the box.
+ssh_key=

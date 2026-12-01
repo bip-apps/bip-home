@@ -14,7 +14,7 @@ if [ "$(id -u)" != 0 ] && [ -d "$BIP_HOME" ] && [ ! -w "$BIP_HOME" ] && [ "${1:-
   exec sudo -E "$BIP_SELF" "$@"
 fi
 
-for _f in common compose access bipplay bippic invite backup update doctor web; do
+for _f in common compose access bipplay bippic invite backup update doctor web box; do
   # shellcheck source=/dev/null
   . "$BIP_APP_DIR/lib/$_f.sh"
 done
@@ -46,6 +46,7 @@ bip-home $BIP_VERSION - your BipPlay / BipPic home server
   bip config backup-dir FOLDER where nightly backups go (best: another disk)
   bip logs [service]           recent logs (bipplay, bippic, pocket-id, caddy, cloudflared, immich)
   bip apply                    re-create everything from the settings (safe to run anytime)
+  bip box                      Bip box (a Raspberry Pi or mini-PC finished in the browser): its state
   bip uninstall [--delete-data]
 EOF
 }
@@ -280,6 +281,7 @@ cmd_uninstall() {
   fi
   tailscale_unserve_all
   web_remove
+  box_remove
   local vol=(); [ $delete = 1 ] && vol=(--volumes)
   if [ -f "$BIP_HOME/docker-compose.yml" ]; then dc down "${vol[@]}" --remove-orphans || true; fi
   if [ -f "$BIP_HOME/immich/docker-compose.yml" ]; then dc_immich down "${vol[@]}" || true; fi
@@ -309,6 +311,7 @@ case "$cmd" in
     case "$cmd" in
       apply) require_installed; apply_all ;;
       web) cmd_web "$@" ;;
+      box) cmd_box "$@" ;;
       info) cmd_info "$@" ;;
       pair) require_installed; cmd_pair "$@" ;;
       invite) require_installed; cmd_invite "$@" ;;

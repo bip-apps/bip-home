@@ -47,7 +47,7 @@ try:
     qr.print_ascii(invert=True)
 except ImportError:
     pass
-print("\nPhone: scan this with the camera (or BipPlay > Settings > Scan QR code), then tap Connect.")
+print("\nPhone: scan this with the camera (or BipPlay > Settings > Home server > Scan QR code), then tap Join.")
 print(f"TV: BipPlay > Settings > Home server: address {url}  token {pretty(code)}")
 print(f"Valid {ttl // 60} minutes, once. Run `bip pair` again for each device.  Link: {link}")
 if fp:

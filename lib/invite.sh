@@ -59,7 +59,7 @@ invite_usage() {
   cat <<EOF
 Usage: bip invite [circle|bipplay|bippic] [--adult NAME | --kid NAME [--age N]] [--mode lan|tailscale|domain] [--pin PIN]
 
-  Makes a one-time QR code for a new person: they scan it in the app (Join a circle > Scan QR code)
+  Makes a one-time QR code for a new person: they scan it in the app (BipPlay: Join a circle > Scan QR code; BipPic: Join with an invite)
   and get their own profile (BipPlay) or account (BipPic).
   circle     both apps installed: one QR code for photos and videos (their BipPic account and
              their BipPlay profile). Needs BipPic's family features (Tailscale or a domain).
@@ -315,7 +315,7 @@ cmd_invite() {
   say "  ${C_B}On the new phone${C_0}"
   if [ "$app" = circle ]; then
     say "   1. Scan the code above with the phone's camera: the page offers BipPic (photos) and BipPlay (videos)."
-    say "   2. In BipPic tap ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0} (or \"Open in BipPic\" on the page), and scan it again."
+    say "   2. In BipPic tap ${C_B}Join with an invite${C_0} (or \"Open in BipPic\" on the page), and scan it again."
     say "      They create their account and their passkey (fingerprint or face, no password)."
     say "   3. Then BipPic offers \"Also join videos in BipPlay\" (or step 2 on the page): install BipPlay, it opens ${name}'s profile."
     say "   4. $reach"
@@ -326,10 +326,11 @@ cmd_invite() {
   fi
   if [ "$qr" != "$link" ]; then
     say "   1. Scan the code above with the phone's camera: the page offers BipPic (also at $(invite_get_app_text "$app"))."
-    say "   2. In BipPic tap ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0} (or \"Open in BipPic\" on the page), and scan it again."
+    say "   2. In BipPic tap ${C_B}Join with an invite${C_0} (or \"Open in BipPic\" on the page), and scan it again."
   else
     say "   1. Install $app_name: $(invite_get_app_text "$app")"
-    say "   2. Open it, tap ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0}, and scan the code above."
+    if [ "$app" = bippic ]; then say "   2. Open it, tap ${C_B}Join with an invite${C_0}, and scan the code above."
+    else say "   2. Open it: ${C_B}Settings${C_0} > ${C_B}Home server${C_0} > ${C_B}Join a circle${C_0} > ${C_B}Scan QR code${C_0}, and scan the code above."; fi
   fi
   say "   3. $reach"
   if [ "$app" = bipplay ]; then
@@ -343,7 +344,7 @@ cmd_invite() {
       say "   Then approve the request in BipPic > ${C_B}Family${C_0} on your phone."
     fi
   fi
-  [ "$mode" = lan ] && say "   Home Wi-Fi: the link carries the server's certificate fingerprint (needs an app with Join a circle)."
+  [ "$mode" = lan ] && say "   Home Wi-Fi: the link carries the server's certificate fingerprint (needs BipPlay 0.21.1+ or BipPic 0.7.0+)."
   say ""
   dim "  Your own phone or TV instead (full access, no new profile)? Use: bip pair"
 }

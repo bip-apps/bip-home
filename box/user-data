@@ -1,0 +1,94 @@
+#cloud-config
+# Bip box (bip-home, MIT License, https://github.com/bip-apps/bip-home). Guide: docs/box.md
+#
+# Copy this file AS IT IS onto the boot drive of the memory card or SSD (Ubuntu Server: the drive called
+# "system-boot"), replacing the "user-data" file there. Nothing to change in it: your own choices go
+# in bip-box.txt, next to it.
+#
+# At the first start, the box:
+#   - takes the name "bip" (the page is then at http://bip.local:8090 on your home network);
+#   - creates the account "bip" WITHOUT a password: nobody can sign in with a password, on the screen or
+#     over SSH (an SSH key you put in bip-box.txt can; root can't);
+#   - installs the latest updates, then automatic security updates (bip box enable);
+#   - installs bip-home in admin-page mode (install.sh --box), and retries until it worked, also after a
+#     restart. Log: /var/log/bip-box-install.log
+#
+# The same settings are inside box/mini-pc/autoinstall.yaml (user-data: section): keep them identical
+# (tests/test_box.py checks it).
+hostname: bip
+preserve_hostname: false
+manage_etc_hosts: true
+ssh_pwauth: false
+disable_root: true
+users:
+  - name: bip
+    gecos: Bip box
+    shell: /bin/bash
+    groups: [sudo, adm]
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+package_update: true
+package_upgrade: true
+packages:
+  - avahi-daemon
+  - unattended-upgrades
+  - ca-certificates
+  - curl
+  - git
+  - openssl
+  - python3
+  - qrencode
+write_files:
+  - path: /etc/bip-box/box
+    permissions: "0644"
+    content: |
+      # This computer is a Bip box (bip-home, docs/box.md). Lets `bip box enable` change system settings.
+  - path: /etc/apt/apt.conf.d/50bip-box-lock
+    permissions: "0644"
+    content: |
+      // Bip box: wait for another apt (e.g. automatic updates) instead of failing.
+      DPkg::Lock::Timeout "600";
+  - path: /usr/local/sbin/bip-box-install
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Bip box: installs bip-home in admin-page mode (install.sh --box). Run by bip-box-install.service
+      # until it worked (the service stops once bip-box.service exists).
+      set -u
+      url="https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh"
+      f=/run/bip-box-install.sh
+      rm -f "$f"
+      for i in $(seq 1 40); do
+        curl -fsSL --retry 3 -o "$f" "$url" && [ -s "$f" ] && break
+        echo "Waiting for the internet ($i/40)..."
+        sleep 15
+      done
+      [ -s "$f" ] || exit 1
+      exec bash "$f" --box
+  - path: /etc/systemd/system/bip-box-install.service
+    permissions: "0644"
+    content: |
+      # Bip box: install bip-home at the first start (bip-home, docs/box.md).
+      [Unit]
+      Description=Bip box: install bip-home
+      Wants=network-online.target
+      After=network-online.target cloud-final.service
+      ConditionPathExists=!/etc/systemd/system/bip-box.service
+      StartLimitIntervalSec=0
+
+      [Service]
+      Type=oneshot
+      Environment=HOME=/root
+      ExecStart=/usr/local/sbin/bip-box-install
+      StandardOutput=append:/var/log/bip-box-install.log
+      StandardError=inherit
+      Restart=on-failure
+      RestartSec=60
+      TimeoutStartSec=infinity
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, bip-box-install.service]
+  - [systemctl, start, --no-block, bip-box-install.service]

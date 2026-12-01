@@ -40,6 +40,16 @@ less install.sh
 bash install.sh
 ```
 
+### No terminal at all: the Bip box
+
+Don't want to type any command? Turn a **Raspberry Pi 5** (or a mini-PC) into a **Bip box**: write Ubuntu Server
+on its memory card with Raspberry Pi Imager, copy **two small files** from this repository's `box` folder onto it,
+plug it into your router, and finish at **http://bip.local:8090** with a setup code you chose. Shopping list,
+step by step, and troubleshooting: **[docs/box.md](docs/box.md)**.
+
+Trying it with someone for the first time? **[docs/first-try.md](docs/first-try.md)** is a step-by-step guide for
+them, plus a checklist and short questionnaire for you.
+
 > Status: **early version (0.3)**. BipPlay setup is tested end to end. BipPic setup automates every step of
 > BipPic's manual guide, but has not yet run end to end on a fresh machine (see [Limits](#honest-limits)).
 
@@ -72,7 +82,7 @@ It needs administrator rights (it asks for your password with `sudo`).
 
 Then everything is automatic. The end screen shows:
 
-- **BipPlay**: a QR code. Scan it with the phone's camera and tap *Connect*. For a TV, type the address and the
+- **BipPlay**: a QR code. Scan it with the phone's camera and tap *Join*. For a TV, type the address and the
   8-letter code shown under it. (`bip pair` makes a new code for each device.)
 - **BipPic**: the address to type in the app, and how to sign in (your passkey, or your email + password in
   home-only mode: `bip password`).
@@ -128,7 +138,7 @@ bip invite bipplay --adult Grandma --mode lan   # choose how their phone reaches
 
 It prints a QR code, the link, the code and how long it works (**once**; BipPlay: 7 days, BipPic: 2 days). On the
 new phone: install the app (from <https://github.com/bip-apps>, or your BipPic "for friends" page with your own
-domain), open it, **Join a circle > Scan QR code**. BipPic: the QR code is the server's invite page, so the phone's
+domain), open it: BipPlay **Settings > Home server > Join a circle > Scan QR code**, BipPic **Join with an invite**. BipPic: the QR code is the server's invite page, so the phone's
 camera opens it (download BipPic, or "Open in BipPic"), and the app scans the same code to join; they create their
 account and passkey; if BipPic says it waits for approval, approve them in BipPic > **Family**. BipPlay: if you set a parent PIN, `bip invite` asks for it
 (or `--pin`).
@@ -253,6 +263,7 @@ bip uninstall --delete-data   # also deletes everything in /opt/bip-home (asks y
 | Problem | Try |
 |---|---|
 | Anything | `bip doctor` (or Status > Check everything on the admin page) |
+| A Bip box (Raspberry Pi / mini-PC) | [docs/box.md](docs/box.md#troubleshooting) |
 | The admin page doesn't open | Same Wi-Fi as the server? On the server: `bip web` (it also restarts the page; the home address may have changed). |
 | The phone can't reach the server | Tailscale on: is the Tailscale app on and signed in to the same account? Home Wi-Fi: same network, and BipPlay 0.20.0+ / BipPic 0.6.0+. |
 | `tailscale serve failed` | Tailscale admin page > **DNS**: turn on **MagicDNS** and **HTTPS Certificates**, then `bip apply`. |

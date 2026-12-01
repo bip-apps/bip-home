@@ -7,7 +7,9 @@
 #
 # Security (see docs/web.md):
 #   - listens on the home network only (the port is published on the LAN address by `bip web`);
-#   - first sign-in with a one-time link made by `bip web` on the server (24 hours, used once);
+#   - first sign-in with a one-time link made by `bip web` on the server (24 hours, used once), or, on a
+#     "Bip box" (docs/box.md), the setup code from the box's bip-box.txt file (typed on the page; same
+#     one-time token, only while no admin password exists, 72 hours, rate-limited);
 #   - then an admin password, stored as a scrypt hash in /data/admin.json;
 #   - session cookie HttpOnly + SameSite=Strict; every POST needs the session's CSRF token in a header
 #     and a same-origin Origin/Referer; the Host header must be one of the page's own addresses
@@ -25,6 +27,7 @@ import socket
 import socketserver
 import subprocess
 import threading
+import re
 import time
 import urllib.parse
 
@@ -112,6 +115,17 @@ def set_admin_password(pw):
 
 
 _token_lock = threading.Lock()
+
+
+def normalize_code(code):
+    """A typed setup code: letters and digits only, upper case ("abcd-efgh 2345" -> "ABCDEFGH2345").
+    Must match `box_norm` in lib/box.sh, which stores the code's SHA-256."""
+    return re.sub(r"[^A-Za-z0-9]", "", code).upper() if isinstance(code, str) else ""
+
+
+def is_box():
+    """A Bip box (docs/box.md): the sign-in page offers to type the setup code."""
+    return os.path.exists(_path("box"))
 
 
 def use_setup_token(token):
@@ -361,7 +375,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/me":
             s = self.session()
             if not s:
-                return self.send(200, {"auth": False, "hasPassword": bool(admin_hash())})
+                return self.send(200, {"auth": False, "hasPassword": bool(admin_hash()), "box": is_box()})
             return self.send(200, {"auth": True, "csrf": s.csrf, "hasPassword": bool(admin_hash()),
                                    "viaToken": s.via_token})
         s = self.session()
@@ -427,6 +441,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.err(400, "bad request")
         if path == "/api/login":
             return self.login(d)
+        if path == "/api/claim":
+            return self.claim(d)
         s = self.session()
         if not s:
             return self.err(401, "Please sign in.")
@@ -473,6 +489,27 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return None
         s = SESSIONS.new()
         return self.send(200, {"ok": True}, headers={"Set-Cookie": self.cookie(s)})
+
+    def claim(self, d):
+        """First sign-in by typing the setup code (Bip box) instead of opening the link. Same one-time
+        token as the link, so the same rules: used once, expires, rate-limited; only before the admin
+        password exists (afterwards: the password, or `bip web` on the server)."""
+        ip = self.ip()
+        if LIMIT.blocked(ip):
+            return self.err(429, "Too many tries. Wait 15 minutes.")
+        if admin_hash():
+            return self.err(403, "This box already has an admin password: sign in with it.")
+        raw = d.get("code")
+        if not isinstance(raw, str) or len(raw) > 200:
+            return self.err(400, "bad request")
+        norm = normalize_code(raw)
+        # The code from bip-box.txt (stored normalized), or a `bip web` link's token typed by hand.
+        if (len(norm) >= 10 and use_setup_token(norm)) or use_setup_token(raw.strip()):
+            LIMIT.ok(ip)
+            s = SESSIONS.new(via_token=True)
+            return self.send(200, {"ok": True}, headers={"Set-Cookie": self.cookie(s)})
+        LIMIT.fail(ip)
+        return self.err(401, "That code doesn't work (already used, too old, or mistyped).")
 
     def change_password(self, s, d):
         new = d.get("new")

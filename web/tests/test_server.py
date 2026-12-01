@@ -160,6 +160,69 @@ class ServerTest(unittest.TestCase):
         r, _, _ = self.req("GET", "/setup?token=tok123")
         self.assertEqual(r.getheader("Location"), "/?e=token")
 
+    # --- Bip box: the setup code typed on the page (docs/box.md) ---
+    def test_normalize_code(self):
+        self.assertEqual(server.normalize_code(" abcd-EFGH 2345\n"), "ABCDEFGH2345")
+        self.assertEqual(server.normalize_code("été-42"), "T42")   # letters and digits a-z/0-9 only, like lib/box.sh
+        self.assertEqual(server.normalize_code(None), "")
+
+    def test_claim_with_code(self):
+        self.make_token("ABCDEFGH2345")                          # lib/box.sh stores the normalized code
+        _, me, _ = self.req("GET", "/api/me")
+        self.assertFalse(me["box"])
+        open(os.path.join(server.DATA, "box"), "w").close()
+        _, me, _ = self.req("GET", "/api/me")
+        self.assertTrue(me["box"])
+        r, j, _ = self.req("POST", "/api/claim", {"code": "abcd-efgh 2345"})
+        self.assertEqual(r.status, 200, j)
+        _, me, _ = self.req("GET", "/api/me")
+        self.assertTrue(me["auth"])
+        self.assertTrue(me["viaToken"])
+        self.assertFalse(os.path.exists(os.path.join(server.DATA, "setup-token")))   # used once
+        self.cookie = ""
+        r, _, _ = self.req("POST", "/api/claim", {"code": "ABCD-EFGH-2345"})
+        self.assertEqual(r.status, 401)
+
+    def test_claim_with_link_token_typed(self):
+        self.make_token("0123abcdef")                            # a `bip web` token, typed by hand
+        r, _, _ = self.req("POST", "/api/claim", {"code": " 0123abcdef "})
+        self.assertEqual(r.status, 200)
+
+    def test_claim_refused(self):
+        self.make_token("ABCDEFGH2345")
+        r, _, _ = self.req("POST", "/api/claim", {"code": "wrong-code-1234"})
+        self.assertEqual(r.status, 401)
+        self.assertIsNone(r.getheader("Set-Cookie"))
+        r, _, _ = self.req("POST", "/api/claim", {"code": 12345})
+        self.assertEqual(r.status, 400)
+        r, _, _ = self.req("POST", "/api/claim", {"code": "ABCDEFGH2345"}, origin=False,
+                           headers={"Origin": "http://evil.example"})
+        self.assertEqual(r.status, 403)                          # cross-site
+        self.make_token("ABCDEFGH2345", expiry=int(time.time()) - 5)
+        r, _, _ = self.req("POST", "/api/claim", {"code": "ABCDEFGH2345"})
+        self.assertEqual(r.status, 401)                          # expired
+
+    def test_claim_short_code_never_matches_normalized(self):
+        self.make_token("ABC")                                   # below the 10-character minimum
+        r, _, _ = self.req("POST", "/api/claim", {"code": "a-b-c"})
+        self.assertEqual(r.status, 401)
+
+    def test_claim_only_before_admin_password(self):
+        self.make_token("ABCDEFGH2345")
+        server.set_admin_password("an admin password")
+        r, _, _ = self.req("POST", "/api/claim", {"code": "ABCDEFGH2345"})
+        self.assertEqual(r.status, 403)
+        self.assertTrue(os.path.exists(os.path.join(server.DATA, "setup-token")))
+
+    def test_claim_rate_limited(self):
+        self.make_token("ABCDEFGH2345")
+        for _ in range(server.FAIL_PER_IP):
+            r, _, _ = self.req("POST", "/api/claim", {"code": "nope-nope-nope"})
+            self.assertEqual(r.status, 401)
+        r, _, _ = self.req("POST", "/api/claim", {"code": "ABCDEFGH2345"})
+        self.assertEqual(r.status, 429)                          # even the right code, until the window ends
+        self.assertTrue(os.path.exists(os.path.join(server.DATA, "setup-token")))
+
     def test_first_password_then_login(self):
         me = self.sign_in_with_token()
         self.assertFalse(me["hasPassword"])

@@ -9,6 +9,8 @@ only another way to run the `bip` command: everything it does, `bip` does too, w
   link like `http://192.168.1.20:8090/setup?token=...`. Open it on a phone or computer **on your home Wi-Fi**.
   You choose a password for the page, answer the four questions, press **Install**, and follow the buttons that
   appear (*Sign in to Tailscale*, *Add my passkey*, the Cloudflare addresses if you use your own domain).
+- **Bip box** ([box.md](box.md)): no screen and no terminal. The box arms the **setup code** written in
+  `bip-box.txt` on its boot drive (or makes one and writes it there): open `http://bip.local:8090` and type it.
 - **Afterwards**: `http://<server's home address>:8090` (also `http://<server name>.local:8090` when the server
   runs avahi, as most Ubuntu desktops do). Tabs: Status, Invite someone, Connect a device, Backups, Updates,
   Access, Settings.
@@ -76,6 +78,7 @@ remove an access, start an update, make an invite), but can't run other programs
 |---|---|
 | Someone on the internet | The page listens only on the server's **private home-network address** (10.x, 172.16-31.x, 192.168.x; `bip web` refuses any other). Never `0.0.0.0`, never Tailscale's 100.x address, never through Tailscale Serve or Cloudflare. Nothing is opened on your router. |
 | Someone on your Wi-Fi without the password | First sign-in only with the one-time link printed **on the server** (stored as a SHA-256 hash, deleted when used, 24 hours). Then the admin password: 10-200 characters, stored as a salted **scrypt** hash (N=16384, r=8, p=1) in `/opt/bip-home/web/data/admin.json` (mode 600). Failed sign-ins: 5 per address and 30 in total per 15 minutes, then refused. |
+| Someone on your Wi-Fi, on a Bip box | The setup code is the same one-time token as the link: stored as a SHA-256 hash, works once, 72 hours after each start, **only while no admin password exists**, same rate limit (5 wrong codes per address, 30 in total, per 15 minutes). A code you choose needs 10+ letters and digits; a code the box makes has 60 random bits. It is written in clear in `bip-box.txt` on the boot drive (whoever holds the card or SSD controls the box anyway), and erased once the admin password exists. Trade-offs: [box.md](box.md#the-setup-code-and-its-trade-offs). |
 | A malicious website you visit (CSRF, DNS rebinding) | Session cookie `HttpOnly; SameSite=Strict`; every POST needs the session's CSRF token in a header and a same-origin `Origin`/`Referer`; the `Host` header must be one of the page's own addresses; strict Content-Security-Policy (`default-src 'self'`, no inline scripts), `frame-ancestors 'none'`, `no-referrer`, `no-store`. Everything shown is inserted as text, never as HTML. |
 | Secrets showing up | The page never has bip-home's secrets. The Cloudflare tokens you type go straight to the helper (environment variables, blanked from the output) and are kept only where `bip` keeps them. BipPic's admin password is shown only after typing the admin password again, and hidden after 60 seconds. One-time links are not logged (no access log). |
 | A bug in the page | The container is unprivileged (its own user), read-only, has no Linux capabilities, `no-new-privileges`, 128 MB memory and 64 processes at most, and **no Docker socket**. The helper re-checks every request: a compromised page still gets only the fixed list of actions. |
@@ -104,5 +107,5 @@ remove an access, start an update, make an invite), but can't run other programs
 | `web/Dockerfile` | the page's image |
 | `web/tests/` | tests: `python -m pytest web/tests` (or `python -m unittest discover -s web/tests`) |
 | `lib/web.sh` | `bip web`: builds and starts the page and the helper, makes sign-in links |
-| `/opt/bip-home/web/data/` | the page's data: `admin.json` (password hash), `setup-token` (hash of the one-time link) |
+| `/opt/bip-home/web/data/` | the page's data: `admin.json` (password hash), `setup-token` (hash of the one-time link or setup code), `box` (this is a Bip box: the page asks for the setup code) |
 | `/etc/systemd/system/bip-home-web.service` | the helper's service |

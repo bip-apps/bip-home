@@ -1,7 +1,7 @@
 // bip-home admin page. No framework, no external files; everything shown goes through textContent.
 "use strict";
 
-let ME = null;      // {auth, csrf, hasPassword, viaToken}
+let ME = null;      // {auth, csrf, hasPassword, viaToken, box}
 let FACTS = {};     // from `bip web facts`: {key: value} (and key+"_all": [values])
 const main = document.getElementById("main");
 const tabsEl = document.getElementById("tabs");
@@ -65,7 +65,7 @@ async function api(path, body) {
   const r = await fetch(path, opt);
   let d = {};
   try { d = await r.json(); } catch (e) { d = {}; }
-  if (r.status === 401 && path !== "/api/login" && path !== "/api/reveal" && path !== "/api/password") {
+  if (r.status === 401 && path !== "/api/login" && path !== "/api/claim" && path !== "/api/reveal" && path !== "/api/password") {
     location.replace("/");
     throw new Error("Please sign in again.");
   }
@@ -296,7 +296,25 @@ function viewLogin() {
     e === "wait" ? msg("bad", "Too many tries. Wait 15 minutes.") : null,
     ME.hasPassword ? h("div", { class: "card" }, form, out,
       h("p", { class: "hint" }, "Forgot it? On the server, type ", h("code", { text: "bip web --reset-password" }), "."))
-      : h("div", { class: "card" }, h("p", {}, "To start, on the server type ", h("code", { text: "bip web" }), " and open the link it prints (or scan its QR code with your phone).")));
+      : codeCard());
+}
+
+// First sign-in by typing the setup code (a Bip box: docs/box.md), or the link printed by `bip web`.
+function codeCard() {
+  const code = h("input", { type: "text", autocomplete: "off", autocapitalize: "characters", spellcheck: "false", required: true });
+  const out = h("div");
+  const form = h("form", {}, field("Setup code", code, ME.box
+    ? "The code you wrote in the bip-box.txt file, or the one the box wrote there (also shown on a screen plugged into the box). Capitals, spaces and dashes don't matter."
+    : "The code from your server. Capitals, spaces and dashes don't matter."),
+  h("div", { class: "actions" }, h("button", { class: "primary wide", type: "submit", text: "Continue" })), out);
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    out.replaceChildren(busyLine("Checking..."));
+    try { await api("/api/claim", { code: code.value }); location.replace("/"); }
+    catch (err) { out.replaceChildren(msg("bad", err.message)); code.select(); }
+  });
+  return h("div", { class: "card" }, form,
+    h("p", { class: "hint" }, "Or, on the server, type ", h("code", { text: "sudo bip web" }), " and open the link it prints (or scan its QR code with your phone)."));
 }
 
 function passwordForm(first, onDone) {
@@ -478,7 +496,7 @@ function finalCards(emits) {
 }
 function pairCard(emits) {
   return qrCard("Connect a phone or TV to BipPlay", one(emits, "pair_link"),
-    h("p", { class: "center", text: "Phone: scan this with the camera (or BipPlay > Settings > Scan QR code), then tap Connect." }),
+    h("p", { class: "center", text: "Phone: scan this with the camera (or BipPlay > Settings > Home server > Scan QR code), then tap Join." }),
     h("p", { class: "center" }, "TV: BipPlay > Settings > Home server: address ", h("b", { text: one(emits, "pair_url") }), " and code"),
     h("div", { class: "code", text: one(emits, "pair_code") }),
     h("p", { class: "hint center", text: "Works once, for " + (one(emits, "pair_minutes") || "a few") + " minutes. Make a new one for each device." }));
@@ -488,9 +506,9 @@ function bippicCard(qr, url) {
   return qrCard("BipPic", qr,
     h("ol", { class: "steps" },
       h("li", {}, "Install BipPic (", h("a", { href: "https://github.com/bip-apps/BipPic/releases", target: "_blank", rel: "noopener noreferrer", text: "download" }), ")."),
-      lan ? h("li", { text: "Scan this QR code with the phone's camera (or in BipPic: Scan QR code) and tap Connect." })
-        : h("li", {}, "Open it and type ", h("b", { text: url || "" }), " (or scan this code)."),
-      lan ? h("li", { text: "Sign in with your email and the BipPic password (Settings > Show my BipPic password)." })
+      lan ? h("li", { text: "Scan this QR code with the phone's camera (or in BipPic: Join with an invite) and tap Connect." })
+        : h("li", {}, "Open it and type ", h("b", { text: url || "" }), " in Server address (or tap Join with an invite and scan this code)."),
+      lan ? h("li", { text: "Sign in with your email and the BipPic password (on this page: Settings tab > Show my BipPic password)." })
         : h("li", { text: "Choose \"Sign in with passkey\"." })));
 }
 
@@ -600,7 +618,7 @@ function tabInvite() {
           isPic ? h("li", { text: isCircle ? "On the new phone, scan this with the camera: the page offers BipPic (photos) and BipPlay (videos)."
             : "On the new phone, scan this with the camera: the page offers BipPic." })
             : h("li", { text: "On the new phone, install BipPlay (github.com/bip-apps/BipPlay/releases)." }),
-          h("li", { text: isPic ? "In BipPic: Join a circle > Scan QR code, and scan this code." : "In the app: Join a circle > Scan QR code, and scan this code." }),
+          h("li", { text: isPic ? "In BipPic: tap Join with an invite, and scan this code." : "In BipPlay: Settings > Home server > Join a circle > Scan QR code, and scan this code." }),
           isPic ? h("li", { text: "They create their account and passkey; if asked, approve them in BipPic > Family." }) : null,
           isCircle ? h("li", { text: "Then BipPic offers \"Also join videos in BipPlay\" (or step 2 on the page)." }) : null,
           h("li", { text: one(e, "invite_reach") })),

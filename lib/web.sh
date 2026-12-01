@@ -129,13 +129,20 @@ web_prepare_dirs() {
   chmod 700 "$wd/data"
 }
 
-# A one-time sign-in link: the page stores only its SHA-256 and deletes it when used (24 hours).
-web_new_token() { # -> prints the token
-  local tok f; f="$(web_dir)/data/setup-token"
-  tok="$(gen_hex 24)"
-  printf '%s %s\n' "$(printf '%s' "$tok" | sha256sum | cut -d' ' -f1)" "$(( $(date +%s) + 86400 ))" >"$f.tmp"
+# A one-time sign-in token: the page stores only its SHA-256 and deletes it when used. The token is
+# read from stdin (never in an argument list); the argument is how long it works, in seconds.
+web_store_token() { # <ttl seconds>   (token on stdin)
+  local f digest; f="$(web_dir)/data/setup-token"
+  digest="$(sha256sum | cut -d' ' -f1)"
+  printf '%s %s\n' "$digest" "$(( $(date +%s) + $1 ))" >"$f.tmp"
   chown "$(web_uid):$(web_uid)" "$f.tmp" 2>/dev/null || true
   chmod 600 "$f.tmp"; mv "$f.tmp" "$f"
+}
+
+# A one-time sign-in link (24 hours).
+web_new_token() { # -> prints the token
+  local tok; tok="$(gen_hex 24)"
+  printf '%s' "$tok" | web_store_token 86400
   printf '%s' "$tok"
 }
 
@@ -175,6 +182,7 @@ web_print_link() { # token [first]
 web_off() {
   docker rm -f "$(cname admin)" >/dev/null 2>&1 || true
   web_runner_down
+  mkdir -p "$(web_dir)"; touch "$(web_dir)/.off"   # so a Bip box doesn't turn it on again at boot
   ok "The admin page is off. Turn it on again: bip web"
 }
 
@@ -233,13 +241,14 @@ web_facts() {
 }
 
 cmd_web() {
-  local reset=0 first=0
+  local reset=0 first=0 link=1
   while [ $# -gt 0 ]; do
     case "$1" in
       facts) web_facts; return 0 ;;
       off|stop) web_off; return 0 ;;
       --reset-password) reset=1 ;;
       --first-run) first=1 ;;
+      --no-link) link=0 ;;     # start the page without making a sign-in link (unattended installs)
       -h|--help|help)
         say "Usage: bip web                     the admin page's address and a new one-time sign-in link"
         say "       bip web --reset-password    forgot the page's password: sign in with the link, choose a new one"
@@ -250,11 +259,17 @@ cmd_web() {
     shift
   done
   [ "$(id -u)" = 0 ] || [ "${BIP_ALLOW_USER:-0}" = 1 ] || die "Run it with sudo: sudo bip web"
+  rm -f "$(web_dir)/.off"
   web_up
   if [ "$reset" = 1 ]; then
     rm -f "$(web_dir)/data/admin.json"
     docker restart "$(cname admin)" >/dev/null 2>&1 || true   # signs everyone out
     ok "The admin password was removed: open the link below and choose a new one."
+  fi
+  if [ "$link" = 0 ]; then
+    ok "The admin page is on: http://$(web_bind):${CONF_WEB_PORT:-8090} (on your home network)."
+    say "  First sign-in: on the server, ${C_B}sudo bip web${C_0} prints a one-time link."
+    return 0
   fi
   if [ "$first" = 1 ]; then web_print_link "$(web_new_token)" first; else web_print_link "$(web_new_token)"; fi
 }

@@ -1,0 +1,107 @@
+#cloud-config
+# Bip box on a mini-PC (x86, 64-bit), with Ubuntu Server 24.04 LTS. Guide: docs/box.md
+# bip-home, MIT License, https://github.com/bip-apps/bip-home
+#
+# !! It installs Ubuntu Server on the mini-PC's biggest disk and ERASES EVERYTHING on that disk. !!
+# The installer asks "Continue with autoinstall?" first: type yes only if that's what you want.
+#
+# Put this file at the top of the Ubuntu Server USB stick made with Rufus (Windows), or use the
+# second-stick way (box/mini-pc/cidata/: the same file named user-data, plus an empty meta-data, on a
+# USB stick named CIDATA). An optional bip-box.txt next to it on the Ubuntu stick is copied to the box.
+#
+# user-data: below is box/user-data (the Raspberry Pi version) without its comments: keep them identical
+# (tests/test_box.py checks it).
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  storage:
+    layout:
+      name: lvm
+      sizing-policy: all            # the whole disk (the installer picks the largest one)
+  ssh:
+    install-server: true
+    allow-pw: false
+  updates: all
+  shutdown: reboot
+  late-commands:
+    - "if [ -f /cdrom/bip-box.txt ]; then cp /cdrom/bip-box.txt /target/etc/bip-box.txt && chmod 600 /target/etc/bip-box.txt; fi"
+  user-data:
+    hostname: bip
+    preserve_hostname: false
+    manage_etc_hosts: true
+    ssh_pwauth: false
+    disable_root: true
+    users:
+      - name: bip
+        gecos: Bip box
+        shell: /bin/bash
+        groups: [sudo, adm]
+        sudo: "ALL=(ALL) NOPASSWD:ALL"
+        lock_passwd: true
+    package_update: true
+    package_upgrade: true
+    packages:
+      - avahi-daemon
+      - unattended-upgrades
+      - ca-certificates
+      - curl
+      - git
+      - openssl
+      - python3
+      - qrencode
+    write_files:
+      - path: /etc/bip-box/box
+        permissions: "0644"
+        content: |
+          # This computer is a Bip box (bip-home, docs/box.md). Lets `bip box enable` change system settings.
+      - path: /etc/apt/apt.conf.d/50bip-box-lock
+        permissions: "0644"
+        content: |
+          // Bip box: wait for another apt (e.g. automatic updates) instead of failing.
+          DPkg::Lock::Timeout "600";
+      - path: /usr/local/sbin/bip-box-install
+        permissions: "0755"
+        content: |
+          #!/bin/bash
+          # Bip box: installs bip-home in admin-page mode (install.sh --box). Run by bip-box-install.service
+          # until it worked (the service stops once bip-box.service exists).
+          set -u
+          url="https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh"
+          f=/run/bip-box-install.sh
+          rm -f "$f"
+          for i in $(seq 1 40); do
+            curl -fsSL --retry 3 -o "$f" "$url" && [ -s "$f" ] && break
+            echo "Waiting for the internet ($i/40)..."
+            sleep 15
+          done
+          [ -s "$f" ] || exit 1
+          exec bash "$f" --box
+      - path: /etc/systemd/system/bip-box-install.service
+        permissions: "0644"
+        content: |
+          # Bip box: install bip-home at the first start (bip-home, docs/box.md).
+          [Unit]
+          Description=Bip box: install bip-home
+          Wants=network-online.target
+          After=network-online.target cloud-final.service
+          ConditionPathExists=!/etc/systemd/system/bip-box.service
+          StartLimitIntervalSec=0
+
+          [Service]
+          Type=oneshot
+          Environment=HOME=/root
+          ExecStart=/usr/local/sbin/bip-box-install
+          StandardOutput=append:/var/log/bip-box-install.log
+          StandardError=inherit
+          Restart=on-failure
+          RestartSec=60
+          TimeoutStartSec=infinity
+
+          [Install]
+          WantedBy=multi-user.target
+    runcmd:
+      - [systemctl, daemon-reload]
+      - [systemctl, enable, bip-box-install.service]
+      - [systemctl, start, --no-block, bip-box-install.service]
