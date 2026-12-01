@@ -147,6 +147,14 @@ account and passkey; if BipPic says it waits for approval, approve them in BipPi
 carries the certificate fingerprint), `tailscale` (their phone needs the Tailscale app on your Tailscale network),
 `domain` (works anywhere). BipPic invites need Tailscale or a domain (passkeys).
 
+**Kids without an email** (BipPic 0.10.0+): in BipPic, Family > Invite > Kid > **No email** shows a QR code; the kid's
+phone taps **Join with an invite** and is signed in: no email, no password. Lost or new phone: Family > the kid >
+Manage > **Sign in on a new phone** or **Sign out**. Keep Immich's password login on (Administration > Settings >
+Authentication): kid sign-in needs it.
+
+**Who is the admin?** The email you gave the installer is BipPic's admin: you approve new people and manage kids'
+phones. To share this with the other parent, open BipPic > Family > them > Manage and set their role to **Admin**.
+
 ### Photos and videos in one QR code (circle invite)
 
 With **both apps** installed and BipPic's family features on (Tailscale or a domain), `bip invite circle` (also the
