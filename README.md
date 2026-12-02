@@ -123,6 +123,7 @@ bip access remove <mode>
 bip update [--dry-run]        safe update
 bip backup [--to FOLDER]      backup now (it also runs every night); bip backup --list
 bip config backup-dir FOLDER  where backups go (best: another disk)
+bip buddy                     back up at a friend's (encrypted): bip buddy help, docs/buddy.md
 bip uninstall [--delete-data]
 ```
 
@@ -210,13 +211,33 @@ database, BipPic's database, and Pocket ID's data (accounts and passkeys).
 
 - **Put backups on another disk**: `bip config backup-dir /mnt/backup-disk/bip`. The default
   (`/opt/bip-home/backups`) is on the same disk as the server.
-- **Your photos themselves are not in this file** (they can be huge). Copy the photos folder
+- **Your photos themselves are not in this file** (they can be huge): [back up at a friend's](#back-up-at-a-friends)
+  copies them (encrypted) with this file, off-site. Also copy the photos folder
   (`/opt/bip-home/data/photos` unless you chose another) to another disk too, for example with
   `rsync -a /opt/bip-home/data/photos/ /mnt/backup-disk/photos/` in a nightly cron job. Immich's guide:
   <https://immich.app/docs/administration/backup-and-restore>.
 - The backup file contains your secrets: keep it private (it is readable by root only).
 
 Restoring is manual for now: [docs/restore.md](docs/restore.md).
+
+### Back up at a friend's
+
+**Even if your house burns, your photos are safe**, with no cloud subscription: two households with Bip boxes
+keep an **encrypted** copy of each other's photos and backups. Every night (after the 3:30 backup) your box
+sends what changed to your friend's box; your friend's box can't read it, and nobody can delete it through the
+network (add-only). You agree on the space; a part of the copy is verified every week; warnings come in plain
+words. Admin page: **Backups > Back up at a friend's**. Step by step for both friends:
+**[docs/buddy.md](docs/buddy.md)**.
+
+```bash
+sudo bip buddy invite --name Sam --from Alex --quota 300   # on Alex's box: a code for Sam (QR code)
+sudo bip buddy join 'bipbuddy1.…' --name Alex             # on Sam's box: use it
+sudo bip buddy kit                                         # Sam: the recovery kit, to PRINT
+sudo bip buddy status | backup | check | restore            # see docs/buddy.md
+```
+
+Reached through Tailscale (Alex shares the box with Sam), Alex's own domain (`backup.<domain>`), or the home
+network. Built on [restic](https://restic.net) (AES-256, deduplicated) and restic's rest-server.
 
 ## Where things are
 
@@ -248,8 +269,12 @@ bip uninstall --delete-data   # also deletes everything in /opt/bip-home (asks y
   Docker Hub / GitHub's registry (images), get.docker.com and tailscale.com (only if those need installing), and
   Cloudflare (only with your own domain). The servers then talk to YouTube (BipPlay), the Python package index
   (BipPlay's daily YouTube-engine update) and map tiles (BipPic TV maps).
+- **Back up at a friend's** (only if you set it up, [docs/buddy.md](docs/buddy.md)): your box sends your photos
+  and backups to the friend's box you chose, **encrypted on your box** with a password only you have (and your
+  printed kit); the friend sees only its size and when it changes. If you keep a copy for a friend, you store
+  their encrypted data and can't read it. The restic images come from Docker Hub.
 - Secrets (BipPlay key, Immich and Pocket ID keys, database password, tunnel token, the circle-invite token
-  shared by BipPic and BipPlay) are generated on your computer
+  shared by BipPic and BipPlay, the passwords of a copy at a friend's) are generated on your computer
   with `openssl`, stored in `/opt/bip-home/secrets` (mode 600), and never printed by `bip` (except `bip password`,
   which you ask for).
 
@@ -306,7 +331,7 @@ bip uninstall --delete-data   # also deletes everything in /opt/bip-home (asks y
 ## License
 
 bip-home is MIT-licensed (see [LICENSE](LICENSE)). It installs BipPlay (GPL-3.0), BipPic (AGPL-3.0), Immich
-(AGPL-3.0), Pocket ID (BSD-2-Clause), Caddy (Apache-2.0), cloudflared (Apache-2.0) and Tailscale, each under its own
+(AGPL-3.0), Pocket ID (BSD-2-Clause), Caddy (Apache-2.0), cloudflared (Apache-2.0), restic and rest-server (BSD-2-Clause, for Back up at a friend's) and Tailscale, each under its own
 license, from their official sources.
 
 No warranty, trademarks and your responsibility: [LEGAL.md](LEGAL.md). Security problems: please report them

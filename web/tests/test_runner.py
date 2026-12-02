@@ -96,6 +96,45 @@ class BuildTest(unittest.TestCase):
         with self.assertRaises(runner.Refused):
             runner.build("access_add", {"mode": "domain", "domain": "photos.example.org"}, {"cf_tunnel_token": "not-a-token"})
 
+    def test_buddy(self):
+        # Back up at a friend's: the code is a secret (environment, never the argument list).
+        code = "bipbuddy1." + "eyJ2IjoxLCJhIjoiaHR0cHM6Ly9oLmV4YW1wbGUub3JnIn0" + "A" * 20
+        argv, env = runner.build("buddy_join", {"name": "Alex"}, {"code": "  Code: " + code[:30] + "\n " + code[30:] + " "})
+        self.assertEqual(argv, [BIP, "buddy", "join", "--name", "Alex"])
+        self.assertEqual(env, {"BIP_BUDDY_CODE": code})
+        self.assertNotIn(code, " ".join(argv))
+        self.assertEqual(runner.build("buddy_join", {}, {"code": code})[0], [BIP, "buddy", "join"])
+        for bad in ({"code": ""}, {"code": "bipbuddy1.short"}, {"code": "bipkit1." + "A" * 60}, {"code": "hello " * 20}):
+            with self.assertRaises(runner.Refused, msg=bad):
+                runner.build("buddy_join", {}, bad)
+        for bad in ({"name": "--yes"}, {"name": "a$(reboot)"}, {"name": "x" * 41}):
+            with self.assertRaises(runner.Refused, msg=bad):
+                runner.build("buddy_join", bad, {"code": code})
+        self.assertEqual(runner.build("buddy_backup")[0], [BIP, "buddy", "backup"])
+        self.assertEqual(runner.build("buddy_check")[0], [BIP, "buddy", "check"])
+        self.assertEqual(runner.build("buddy_status")[0], [BIP, "buddy", "status"])
+        self.assertEqual(runner.build("buddy_invite", {"name": "Sam", "from": "Alex", "quota": "250", "mode": "wifi"})[0],
+                         [BIP, "buddy", "invite", "--name", "Sam", "--from", "Alex", "--quota", "250", "--mode", "lan"])
+        self.assertEqual(runner.build("buddy_invite", {"name": "Sam", "from": "Alex", "quota": 7})[0][-2:], ["--quota", "7"])
+        for bad in ({"name": "Sam", "from": "Alex", "quota": "0"}, {"name": "Sam", "from": "Alex", "quota": "1e9"},
+                    {"name": "Sam", "from": "Alex", "quota": "-5"}, {"name": "", "from": "Alex", "quota": "5"},
+                    {"name": "Sam", "from": "--mode", "quota": "5"}, {"name": "Sam", "from": "Alex", "quota": "5", "mode": "ftp"}):
+            with self.assertRaises(runner.Refused, msg=bad):
+                runner.build("buddy_invite", bad)
+        self.assertEqual(runner.build("buddy_allow_cleanup", {"user": "sam-2"})[0], [BIP, "buddy", "allow-cleanup", "sam-2", "--hours", "48"])
+        self.assertEqual(runner.build("buddy_allow_cleanup", {"user": "sam", "hours": "6"})[0][-1], "6")
+        for bad in ({"user": "../x"}, {"user": "-h"}, {"user": "sam", "hours": "500"}, {"user": "sam", "hours": "1;ls"}):
+            with self.assertRaises(runner.Refused, msg=bad):
+                runner.build("buddy_allow_cleanup", bad)
+        self.assertEqual(runner.build("buddy_kit")[0], [BIP, "buddy", "kit", "--stdout"])
+        self.assertEqual(runner.build("buddy_kit", {"id": "alex"})[0], [BIP, "buddy", "kit", "alex", "--stdout"])
+        with self.assertRaises(runner.Refused):
+            runner.build("buddy_kit", {"id": "--out=/etc/x"})
+        # Still refused: what the page must never do.
+        for a in ("buddy_restore", "buddy_leave", "buddy_remove", "buddy_cleanup", "buddy"):
+            with self.assertRaises(runner.Refused, msg=a):
+                runner.build(a)
+
     def test_redact(self):
         out = runner.redact(f"token {TOKEN} pin 4321 ok eyJ{'x' * 40}", ["4321"])
         self.assertNotIn("4321", out)
@@ -117,7 +156,7 @@ class JobTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.fake = os.path.join(self.tmp.name, "bip")
         with open(self.fake, "w") as f:
-            f.write('#!/bin/sh\necho "args: $*"\necho "pin=$BIP_PARENT_PIN yes=$BIP_YES"\n'
+            f.write('#!/bin/sh\necho "args: $*"\necho "pin=$BIP_PARENT_PIN yes=$BIP_YES code=$BIP_BUDDY_CODE"\n'
                     '[ "$1" = update ] && sleep 2\necho "::bip:: done=1"\nexit 0\n')
         os.chmod(self.fake, stat.S_IRWXU)
         self.old = runner.BIP
@@ -166,6 +205,25 @@ class JobTest(unittest.TestCase):
         self.assertEqual(r.handle({"op": "jobs"})["jobs"], [])   # never kept as a job
         with self.assertRaises(runner.Refused):
             r.handle({"op": "call", "action": "update"})
+
+    def test_secret_outputs_never_jobs(self):
+        # The BipPic password and the recovery kit: quick calls only (the page asks its password first),
+        # never jobs, whose output stays in memory for anyone signed in to read back.
+        r = runner.Runner()
+        for a in ("password", "buddy_kit"):
+            with self.assertRaises(runner.Refused):
+                r.handle({"op": "start", "action": a})
+        a = r.handle({"op": "call", "action": "buddy_kit", "args": {"id": "alex"}})
+        self.assertIn("args: buddy kit alex --stdout", a["out"])
+        self.assertEqual(r.handle({"op": "jobs"})["jobs"], [])
+
+    def test_buddy_join_code_hidden(self):
+        r = runner.Runner()
+        code = "bipbuddy1." + "B" * 60
+        a = r.handle({"op": "start", "action": "buddy_join", "args": {}, "secrets": {"code": code}})
+        out = self.wait(r, a["job"])
+        self.assertIn("args: buddy join", out["data"])
+        self.assertNotIn(code, out["data"])
 
 
 if __name__ == "__main__":

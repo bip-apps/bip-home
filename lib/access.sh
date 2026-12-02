@@ -160,19 +160,21 @@ EOF
 }
 
 # Public hostnames the user (or the API) must add to the tunnel.
-domain_routes() { # prints "hostname service"
+domain_routes() { # prints "hostname service [path]"
   if has_app bippic; then
     echo "$CONF_DOMAIN_PHOTOS http://$(cname caddy):8780"
     echo "$CONF_DOMAIN_AUTH http://$(cname pocket-id):1411"
   fi
   has_app bipplay && [ -n "$CONF_DOMAIN_PLAY" ] && echo "$CONF_DOMAIN_PLAY http://$(cname bipplay):8787"
+  # Friends' encrypted copies (docs/buddy.md): one path per friend, to that friend's store only.
+  declare -F buddy_routes >/dev/null && buddy_routes
   return 0
 }
 
 domain_print_routes() {
   say "  In Cloudflare: Zero Trust > Networks > Tunnels > your tunnel > ${C_B}Public Hostnames${C_0} > Add:"
-  printf '    %-34s %s\n' "Hostname" "Service (type HTTP)"
-  local h s; while read -r h s; do printf '    %-34s %s\n' "$h" "$s"; emit cf_route "$h $s"; done < <(domain_routes)
+  printf '    %-34s %-34s %s\n' "Hostname" "Service (type HTTP)" "Path"
+  local h s p; while read -r h s p; do printf '    %-34s %-34s %s\n' "$h" "$s" "$p"; emit cf_route "$h $s${p:+ $p}"; done < <(domain_routes)
 }
 
 # Configure the tunnel's public hostnames and DNS with the Cloudflare API (documented endpoints:
@@ -185,7 +187,13 @@ cloudflare_configure() {
   tunnel="$(printf '%s' "$tok" | base64 -d 2>/dev/null | python3 -c 'import json,sys;print(json.load(sys.stdin)["t"])' 2>/dev/null)" || return 1
   [ -n "$acct" ] && [ -n "$tunnel" ] || return 1
   ingress="$(domain_routes | python3 -c 'import json,sys
-rules=[{"hostname":h,"service":s} for h,s in (l.split() for l in sys.stdin if l.strip())]
+rules=[]
+for l in sys.stdin:
+    f=l.split()
+    if len(f) < 2: continue
+    r={"hostname":f[0],"service":f[1]}
+    if len(f) > 2: r["path"]=f[2]
+    rules.append(r)
 rules.append({"service":"http_status:404"})
 print(json.dumps({"config":{"ingress":rules}}))')"
   http PUT "https://api.cloudflare.com/client/v4/accounts/$acct/cfd_tunnel/$tunnel/configurations" "$ingress" "$auth"

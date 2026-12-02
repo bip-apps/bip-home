@@ -687,16 +687,150 @@ async function tabBackups() {
     h("div", { class: "actions" }, h("button", { type: "submit", text: "Use this folder" })));
   dirForm.addEventListener("submit", (ev) => { ev.preventDefault(); longJob("backup_dir", { dir: dir.value.trim() }, {}, "Backup folder", { back: "backups" }); });
   show(h("h1", { text: "Backups" }),
-    h("p", { class: "muted", text: "Every night at 3:30: settings, secrets, and the databases (not the photos themselves: copy the photos folder to another disk too)." }),
+    h("p", { class: "muted", text: "Every night at 3:30: settings, secrets, and the databases (not the photos themselves: copy the photos folder to another disk too, or back up at a friend's, below)." }),
     h("div", { class: "actions" }, h("button", { class: "primary", type: "button", text: "Back up now", onclick: () => longJob("backup", {}, {}, "Backup", { back: "backups", okText: "Backup saved." }) })),
     h("h2", { text: "Saved backups" }), list,
     h("h2", { text: "Where backups go" }), h("div", { class: "card" }, dirForm),
-    h("p", { class: "hint", text: "Restoring is done on the server, by hand: see docs/restore.md in bip-home." }));
+    h("p", { class: "hint", text: "Restoring is done on the server, by hand: see docs/restore.md in bip-home." }),
+    buddySection());
   try {
     const r = await api("/api/backups");
     const rows = (r.emits.backup || []).map((l) => { const [t, s, ...n] = l.split(" "); return h("tr", {}, h("td", { class: "mono", text: n.join(" ") }), h("td", { text: size(s) }), h("td", { text: ago(t) })); });
     list.replaceChildren(rows.length ? h("table", {}, h("tr", {}, h("th", { text: "File" }), h("th", { text: "Size" }), h("th", { text: "Made" })), rows) : h("p", { class: "muted", text: "No backup yet." }));
   } catch (e) { list.replaceChildren(msg("bad", e.message)); }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Back up at a friend's (docs/buddy.md): an encrypted copy of the photos and backups on a friend's
+// Bip box, and theirs on this one. The friend's box only ever holds data it can't read.
+// ---------------------------------------------------------------------------------------------
+function gbText(bytes) { return (Number(bytes) / 1e9).toFixed(Number(bytes) >= 1e10 ? 0 : 1) + " GB"; }
+
+// The printable recovery kit: only after this page's password is typed again; downloaded, never kept.
+function kitForm(id) {
+  const pw = h("input", { type: "password", autocomplete: "current-password" });
+  const out = h("div");
+  const f = h("form", {}, h("p", { class: "muted", text: "A page with the passwords of your copy and the steps to restore it. Print it and keep it with your important papers: without it, nobody can open your copy if this box is lost." }),
+    field("This page's password", pw), h("div", { class: "actions" }, h("button", { type: "submit", text: "Download my recovery kit" })), out);
+  f.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    out.replaceChildren(busyLine("Checking..."));
+    try {
+      const r = await api("/api/reveal", { what: "buddy_kit", id, password: pw.value });
+      pw.value = "";
+      const url = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
+      const a = h("a", { class: "btn primary", href: url, download: r.name, text: "Save the file" });
+      out.replaceChildren(msg("ok", "Open the saved file and print it. Then delete the file (it holds your passwords)."), h("div", { class: "actions" }, a));
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(url); out.replaceChildren(); }, 60000);
+    } catch (e) { out.replaceChildren(msg("bad", e.message)); }
+  });
+  return f;
+}
+
+function buddySection() {
+  const wrap = h("div");
+  const mine = h("div", {}, h("div", { class: "card" }, busyLine("Reading...")));
+  const theirs = h("div");
+  // Join: paste the code your friend's box made (the phone's camera reads its QR code as text).
+  const code = h("textarea", { rows: "4", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "bipbuddy1...." });
+  const jname = h("input", { type: "text", maxlength: "40", autocomplete: "off", placeholder: "Alex" });
+  const join = h("form", {},
+    h("ol", { class: "steps" },
+      h("li", { text: "Your friend (with a Bip box too) makes a code on their admin page: Backups > Keep a copy for a friend." }),
+      h("li", { text: "With Tailscale, they also share their box with you in Tailscale, and you accept it (docs/buddy.md)." }),
+      h("li", { text: "Paste their code here (scan their QR code with your phone's camera, copy the text). Then print your recovery kit." })),
+    field("The code", code, "It starts with bipbuddy1. It is a key to space on their box: keep it private."),
+    field("Your friend's name (optional)", jname, "As this page will show it: \"At Alex's\"."),
+    h("div", { class: "actions" }, h("button", { class: "primary", type: "submit", text: "Back up at this friend's" })));
+  join.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const c = code.value.trim();
+    code.value = "";
+    longJob("buddy_join", { name: jname.value.trim() }, { code: c }, "Back up at a friend's",
+      { back: "backups", okText: "Done. Now download and print your recovery kit (Backups)." });
+  });
+  // Invite: keep a copy for a friend.
+  const modes = (FACTS.access || "").split(" ").filter(Boolean);
+  const S = { mode: modes.includes("tailscale") ? "tailscale" : modes.includes("domain") ? "domain" : "lan" };
+  const iname = h("input", { type: "text", maxlength: "40", autocomplete: "off", required: true });
+  const me = h("input", { type: "text", maxlength: "40", autocomplete: "off", required: true, value: (FACTS.email || "").split("@")[0] });
+  const quota = h("input", { type: "number", min: "1", max: "100000", value: "200", inputmode: "numeric" });
+  const iout = h("div");
+  const invite = h("form", {},
+    field("Your friend's name", iname),
+    field("Your name, as they will see it", me),
+    field("Space you give them, in GB", quota, "Agree on it together. Their photos + a few versions; it fills up slowly. Free disk here: " + (FACTS.disk_gb || "?") + " GB."),
+    h("label", { text: "How their box reaches yours" }),
+    choices("bmode", [
+      modes.includes("tailscale") ? { value: "tailscale", icon: "shield", title: "Tailscale", tag: "recommended", text: "You share this box with them in Tailscale (they only reach the copy's door; the apps still need their own sign-in)." } : null,
+      modes.includes("domain") ? { value: "domain", icon: "globe", title: "Your own domain", text: "backup.<your domain>, through your Cloudflare Tunnel; only their login opens their folder." } : null,
+      { value: "lan", icon: "wifi", title: "Home network", text: "Both boxes in the same house (for a test, or two households under one roof)." },
+    ].filter(Boolean), S.mode, (v) => { S.mode = v; }),
+    h("div", { class: "actions" }, h("button", { class: "primary", type: "submit", text: "Make a code for them" })), iout);
+  invite.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    iout.replaceChildren(h("div", { class: "card" }, busyLine("Preparing their space (the first time it downloads a small program)...")));
+    try {
+      const st = await runQuick("buddy_invite", { name: iname.value.trim(), from: me.value.trim(), quota: quota.value, mode: S.mode });
+      if (st.rc !== 0) return iout.replaceChildren(msg("bad", errorLines(st.log) || "It didn't work."));
+      const c = one(st.emits, "buddy_code");
+      iout.replaceChildren(qrCard("Code for " + one(st.emits, "buddy_for"), c,
+        h("ol", { class: "steps" },
+          one(st.emits, "buddy_mode") === "tailscale" ? h("li", { text: "In Tailscale (login.tailscale.com > Machines > this box > ... > Share), share this box with them; they accept with their own Tailscale account." }) : null,
+          h("li", { text: "Send them this code privately (it works once, for 7 days)." }),
+          h("li", { text: "On their admin page: Backups > Back up at a friend's > paste the code. (Or on their box: sudo bip buddy join <code>)" })),
+        msg("ok", "You will only hold encrypted data: you can't open their photos, and nothing can be deleted through the network.")));
+      loadBuddies();
+    } catch (e) { iout.replaceChildren(msg("bad", e.message)); }
+  });
+
+  async function loadBuddies() {
+    try {
+      const r = await api("/api/buddy");
+      const warns = {};
+      for (const l of r.emits.buddy_warn || []) { const i = l.indexOf("|"); (warns[l.slice(0, i)] ||= []).push(l.slice(i + 1)); }
+      const cards = (r.emits.buddy_to || []).map((l) => {
+        const [id, label, mode, lastOk, , , sizeB, quotaGb, lastCheck, checkOk] = l.split("|");
+        const w = warns[id] || [];
+        const pct = Number(quotaGb) ? Math.round(Number(sizeB) / (Number(quotaGb) * 1e7)) : 0;
+        return h("div", { class: "card " + (w.length ? "warn" : "ok") },
+          h("div", { class: "row" }, icon(MODE_ICONS[mode] || "shield"), h("b", { text: "At " + label + "'s" }), h("span", { class: "muted small", text: "encrypted" })),
+          h("div", { class: "grid" },
+            h("div", { class: "stat" }, h("span", { text: "Last copy" }), h("b", { text: ago(lastOk) })),
+            h("div", { class: "stat" }, h("span", { text: "Space used" }), h("b", { text: gbText(sizeB) + " of " + quotaGb + " GB (" + pct + "%)" })),
+            h("div", { class: "stat" }, h("span", { text: "Verified" }), h("b", { text: checkOk === "0" ? "problem found" : ago(lastCheck) }))),
+          w.map((t) => h("div", { class: "check warn" }, icon("warn"), h("div", { text: t }))),
+          h("div", { class: "actions" },
+            h("button", { type: "button", text: "Copy now", onclick: () => longJob("buddy_backup", {}, {}, "Copy to " + label + "'s", { back: "backups", okText: "Copied." }) }),
+            h("button", { type: "button", text: "Check now", onclick: () => longJob("buddy_check", {}, {}, "Checking the copy at " + label + "'s", { back: "backups", okText: "Your copy is complete and readable." }) })),
+          h("details", {}, h("summary", { text: "Recovery kit" }), kitForm(id)));
+      });
+      mine.replaceChildren(...cards, h("details", { open: !cards.length }, h("summary", { text: cards.length ? "Back up at another friend's" : "Set it up" }), h("div", { class: "card" }, join)));
+      const hosted = (r.emits.buddy_host || []).map((l) => {
+        const [user, label, , used, quotaGb, last, paired, cleanupUntil] = l.split("|");
+        const open = Number(cleanupUntil) > Date.now() / 1000;
+        const b = h("button", { type: "button", text: "Allow a clean-up (48 h)" });
+        b.addEventListener("click", () => {
+          if (!confirm("Let " + label + "'s box remove old versions of its copy for 48 hours? Only do it when " + label + " asked you. Afterwards it is add-only again by itself.")) return;
+          longJob("buddy_allow_cleanup", { user, hours: "48" }, {}, "Clean-up for " + label, { back: "backups" });
+        });
+        return h("div", { class: "card" },
+          h("div", { class: "row" }, icon("heart"), h("b", { text: label }), h("span", { class: "muted small", text: paired === "1" ? (open ? "clean-up allowed" : "add-only") : "waiting for them to join" })),
+          h("p", { class: "muted", text: gbText(used) + " of " + quotaGb + " GB used · last copy " + ago(last) + " · encrypted: you can't open it" }),
+          paired === "1" && !open ? h("div", { class: "actions" }, b) : null);
+      });
+      theirs.replaceChildren(...hosted);
+    } catch (e) { mine.replaceChildren(msg("bad", e.message)); }
+  }
+  loadBuddies();
+  wrap.append(
+    h("h2", { text: "Back up at a friend's" }),
+    h("p", { class: "muted", text: "Even if your house burns, your photos are safe: an encrypted copy of your photos and backups goes to a friend's Bip box every night, and theirs to yours. No subscription. They can't open your copy, and nobody can delete it through the network." }),
+    mine,
+    h("h2", { text: "Keep a copy for a friend" }), theirs,
+    h("details", {}, h("summary", { text: "Make a code for a friend" }), h("div", { class: "card" }, invite)));
+  return wrap;
 }
 
 function tabUpdates() {

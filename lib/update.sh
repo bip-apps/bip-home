@@ -125,6 +125,7 @@ cmd_update() {
   done
   tailscale_sync
   web_refresh
+  buddy_store_sync --quiet || failed="$failed backup-stores"   # friends' stores follow bip-home's pinned image
 
   # Only our own leftover builds (labelled by compose), never other images on this computer.
   docker image prune -f --filter "label=com.docker.compose.project=$CONF_PROJECT" >/dev/null 2>&1 || true

@@ -1,6 +1,8 @@
 # Restoring from a backup
 
 There's no `bip restore` command yet. These steps put a backup back on the same or a new computer.
+Lost the box and the backup disk? If you [back up at a friend's](buddy.md), `sudo bip buddy restore` (with your
+recovery kit) first brings back your photos and a `bip-home-restored-<date>.tar.gz` file to use here.
 Run them as root (`sudo -i`). Replace the file name with yours.
 
 ```bash

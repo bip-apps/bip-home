@@ -28,6 +28,10 @@ class FakeHelper:
             return {"ok": True, "rc": 0, "out": "::bip:: done=1\n::bip:: apps=bipplay bippic\n"}
         if op == "call" and req.get("action") == "password":
             return {"ok": True, "rc": 0, "out": "BipPic / Immich admin sign-in (keep it private):\n  email:    a@example.org\n  password: s3cret-value\n"}
+        if op == "call" and req.get("action") == "buddy_kit":
+            return {"ok": True, "rc": 0, "out": "<!doctype html>\n<p>repository password: kit-s3cret</p>\n"}
+        if op == "call" and req.get("action") == "buddy_status":
+            return {"ok": True, "rc": 0, "out": "::bip:: buddy_to=alex|Alex|tailscale|1|1||5|100|1|1|1|2\n"}
         if op == "start":
             return {"ok": True, "job": "abc"}
         if op == "jobs":
@@ -307,6 +311,33 @@ class ServerTest(unittest.TestCase):
         r, j, _ = self.req("POST", "/api/reveal", {"password": "a long enough password"})
         self.assertEqual(r.status, 200)
         self.assertEqual(j, {"email": "a@example.org", "password": "s3cret-value"})
+
+    def test_buddy(self):
+        # Back up at a friend's: status, the listed actions, and the recovery kit only with the password.
+        self.sign_in_with_token()
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        r, j, _ = self.req("GET", "/api/buddy")
+        self.assertEqual(r.status, 200)
+        self.assertEqual(j["emits"]["buddy_to"][0].split("|")[1], "Alex")
+        for a in ("buddy_join", "buddy_backup", "buddy_check", "buddy_invite", "buddy_allow_cleanup"):
+            r, _, _ = self.req("POST", "/api/run", {"action": a, "args": {}, "secrets": {"code": "bipbuddy1.x"}})
+            self.assertEqual(r.status, 200, a)
+        joins = [c for c in self.fake.calls if c.get("action") == "buddy_join"]
+        self.assertEqual(joins[0]["secrets"], {"code": "bipbuddy1.x"})
+        for a in ("buddy_kit", "buddy_restore", "buddy_leave", "buddy_remove"):
+            r, _, _ = self.req("POST", "/api/run", {"action": a})
+            self.assertEqual(r.status, 400, a)
+        r, _, _ = self.req("POST", "/api/reveal", {"what": "buddy_kit", "password": "wrong one"})
+        self.assertEqual(r.status, 401)
+        self.assertNotIn("buddy_kit", [c.get("action") for c in self.fake.calls])
+        r, _, _ = self.req("POST", "/api/reveal", {"what": "buddy_kit", "id": "../etc", "password": "a long enough password"})
+        self.assertEqual(r.status, 400)
+        r, j, _ = self.req("POST", "/api/reveal", {"what": "buddy_kit", "id": "alex", "password": "a long enough password"})
+        self.assertEqual(r.status, 200)
+        self.assertTrue(j["html"].startswith("<!doctype html>"))
+        self.assertIn("kit-s3cret", j["html"])
+        self.assertEqual(j["name"], "bip-recovery-kit-alex.html")
+        self.assertEqual(self.fake.calls[-1], {"op": "call", "action": "buddy_kit", "args": {"id": "alex"}})
 
     def test_password_change_signs_out_others(self):
         self.sign_in_with_token()

@@ -83,7 +83,8 @@ DATA_DIR_DEFAULT="$BIP_HOME/data"
 CONF_KEYS="EMAIL TZ APPS ACCESS PROJECT PREFIX NETWORK BIN_DIR DATA_DIR PHOTOS_DIR BACKUP_DIR BACKUP_KEEP
  PORT_BIPPLAY PORT_BIPPIC PORT_POCKETID PORT_IMMICH PORT_PROXY LAN_BIND LAN_IP LAN_PORT_PLAY LAN_PORT_PHOTOS
  TS_NAME TS_PORT_PLAY TS_PORT_PHOTOS TS_PORT_AUTH DOMAIN_PHOTOS DOMAIN_AUTH DOMAIN_PLAY
- NO_TAILSCALE NO_CRON IMMICH_RELEASE BIPPLAY_REPO BIPPIC_REPO BIPPIC_PRIMARY_URL WEB_PORT WEB_BIND WEB_UID"
+ NO_TAILSCALE NO_CRON IMMICH_RELEASE BIPPLAY_REPO BIPPIC_REPO BIPPIC_PRIMARY_URL WEB_PORT WEB_BIND WEB_UID
+ DOMAIN_BACKUP BUDDY_DIR BUDDY_PORT BUDDY_UID BUDDY_UPLOAD_KBPS BUDDY_DOWNLOAD_KBPS BUDDY_CHECK_DAYS BUDDY_CLIENT_NET"
 
 conf_defaults() {
   : "${CONF_EMAIL:=}"
@@ -123,6 +124,15 @@ conf_defaults() {
   : "${CONF_WEB_PORT:=8090}"        # admin page (bip web), on the home-network address only
   : "${CONF_WEB_BIND:=}"            # empty = the LAN address; tests use 127.0.0.1
   : "${CONF_WEB_UID:=10790}"        # user of the admin page's container
+  # Back up at a friend's (docs/buddy.md)
+  : "${CONF_DOMAIN_BACKUP:=}"       # empty = backup.<your domain>
+  : "${CONF_BUDDY_DIR:=$CONF_DATA_DIR/buddies}"   # friends' encrypted copies you keep
+  : "${CONF_BUDDY_PORT:=8460}"      # first store port (127.0.0.1; home-network stores on the home address)
+  : "${CONF_BUDDY_UID:=10791}"      # user of the store containers
+  : "${CONF_BUDDY_UPLOAD_KBPS:=1250}"   # upload limit of your copies, KiB/s (about 10 Mbit/s); 0 = none
+  : "${CONF_BUDDY_DOWNLOAD_KBPS:=2500}" # download limit of the weekly check, KiB/s; 0 = none
+  : "${CONF_BUDDY_CHECK_DAYS:=7}"   # how often a part of the copy is read back and verified
+  : "${CONF_BUDDY_CLIENT_NET:=bridge}"  # network of the restic container (tests: host)
 }
 
 # Environment (BIP_<KEY>) wins over the saved file, so a test can override anything.

@@ -50,11 +50,18 @@ RE_CFAPI = re.compile(r"^[A-Za-z0-9_-]{20,200}$")
 RE_DIR = re.compile(r"^/[A-Za-z0-9._/ -]{1,200}$")
 RE_JWT = re.compile(r"eyJ[A-Za-z0-9_=+/-]{30,}")
 BACKUP_ROOTS = ("/mnt/", "/media/", "/srv/", "/home/", "/data/", "/backup/", "/backups/")
+# Back up at a friend's (docs/buddy.md): the code a friend's box made (address + login: a secret),
+# and the short names bip gives friends ("sam", "alex-2").
+RE_BUDDY_CODE = re.compile(r"^bipbuddy1\.[A-Za-z0-9_-]{40,2000}$")
+RE_BUDDY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 
 # Read-only actions may run while a change (setup, update, access...) is running; changes run one at a time.
 READ_ONLY = {"facts", "version", "status", "doctor", "info", "access_list", "pair", "invite", "passkey",
-             "password", "backup_list"}
-CALLABLE = {"facts", "version", "status", "access_list", "backup_list", "password"}
+             "password", "backup_list", "buddy_status", "buddy_kit"}
+CALLABLE = {"facts", "version", "status", "access_list", "backup_list", "password", "buddy_status", "buddy_kit"}
+# Outputs that ARE secrets on purpose: only as a quick call (the page asks for its password first), never
+# as a job (jobs keep their output in memory for the page to read back).
+SECRET_OUTPUT = {"password", "buddy_kit"}
 
 
 class Refused(Exception):
@@ -183,6 +190,50 @@ def build(action, args=None, secrets=None):
         return [BIP, "backup"] + (["--to", _backup_dir(to)] if to else []), env
     if action == "backup_dir":
         return [BIP, "config", "backup-dir", _backup_dir(_s(args, "dir"))], env
+    # --- Back up at a friend's ---
+    if action == "buddy_status":
+        return [BIP, "buddy", "status"], env
+    if action == "buddy_join":
+        code = re.sub(r"\s+", "", _s(secrets, "code"))
+        m = re.search(r"bipbuddy1\.[A-Za-z0-9_-]+", code)
+        if not m or not RE_BUDDY_CODE.match(m.group(0)):
+            raise Refused("that isn't a backup-buddy code (it starts with bipbuddy1.)")
+        env["BIP_BUDDY_CODE"] = m.group(0)     # a secret: environment, never the argument list
+        argv = [BIP, "buddy", "join"]
+        name = _s(args, "name")
+        if name:
+            if not RE_NAME.match(name) or name.startswith("-"):
+                raise Refused("the name must be 1 to 40 characters")
+            argv += ["--name", name]
+        return argv, env
+    if action in ("buddy_backup", "buddy_check"):
+        return [BIP, "buddy", action[6:]], env
+    if action == "buddy_invite":
+        name, me = _s(args, "name"), _s(args, "from")
+        for n in (name, me):
+            if not RE_NAME.match(n) or n.startswith("-"):
+                raise Refused("names must be 1 to 40 characters (letters, spaces, - and ')")
+        q = _s(args, "quota")
+        if not q.isdigit() or not 1 <= int(q) <= 100000:
+            raise Refused("space: a number of GB from 1 to 100000")
+        argv = [BIP, "buddy", "invite", "--name", name, "--from", me, "--quota", str(int(q))]
+        m = _mode(args)
+        if m:
+            argv += ["--mode", m]
+        return argv, env
+    if action == "buddy_allow_cleanup":
+        u = _s(args, "user")
+        if not RE_BUDDY_ID.match(u):
+            raise Refused("which friend?")
+        h = _s(args, "hours") or "48"
+        if not h.isdigit() or not 1 <= int(h) <= 168:
+            raise Refused("hours: 1 to 168")
+        return [BIP, "buddy", "allow-cleanup", u, "--hours", str(int(h))], env
+    if action == "buddy_kit":
+        u = _s(args, "id")
+        if u and not RE_BUDDY_ID.match(u):
+            raise Refused("which friend?")
+        return [BIP, "buddy", "kit"] + ([u] if u else []) + ["--stdout"], env
     if action == "access_add":
         m = _mode(args, required=True)
         argv = [BIP, "access", "add", m]
@@ -292,6 +343,8 @@ class Runner:
         return any(not j.done for j in self.jobs.values())
 
     def start(self, action, args, secrets):
+        if action in SECRET_OUTPUT:
+            raise Refused("not a job")
         argv, extra = build(action, args, secrets)
         env = base_env()
         env.update(extra)
@@ -323,7 +376,7 @@ class Runner:
         except subprocess.TimeoutExpired:
             return {"ok": False, "error": "timeout"}
         out = p.stdout.decode("utf-8", "replace")
-        if action != "password":   # `bip password` is the one output that is a secret on purpose
+        if action not in SECRET_OUTPUT:   # `bip password` and the recovery kit are secrets on purpose
             out = redact(out, extra.values())
         return {"ok": True, "rc": p.returncode, "out": out}
 

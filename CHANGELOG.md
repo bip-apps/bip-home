@@ -4,6 +4,37 @@
 
 ### Added
 
+- **Back up at a friend's** ([docs/buddy.md](docs/buddy.md), `bip buddy`, admin page Backups): two households
+  with Bip boxes keep an **encrypted** copy of each other's photos and backups, with no cloud subscription.
+  - Your side: `bip buddy join <code>` makes a [restic](https://restic.net) repository (AES-256, deduplicated) on
+    the friend's box; its password is made on your box (secrets/buddy, mode 600) and printed only in your
+    **recovery kit** (`bip buddy kit`, or the admin page after its password is typed again). Every night after
+    the 3:30 backup (`bip buddy nightly` in the same cron line): the photos (not Immich's thumbnails and
+    converted videos) and the newest nightly backup (unpacked, so it deduplicates), bandwidth-limited
+    (`bip buddy limit`, default 1250 KiB/s), low CPU/disk priority, 3 retries (5, 20, 60 min), one run at a
+    time. A different 1/52 of the data is read back and verified every week (`bip buddy check [--full]`).
+    `bip buddy status` / the admin page / `bip doctor`: last copy, space used of the space given, "verified N
+    days ago", plain-words warnings (unreachable for N days, 85%+ full, check failed, no kit yet).
+    `bip buddy restore` (with the kit: file or typed) brings back the photos and a normal bip-home backup file.
+  - The friend's side: `bip buddy invite --name Sam --quota 300` starts one `restic/rest-server` container per
+    friend: `--append-only`, `--private-repos`, `--max-size`, read-only, no capabilities, its own user; a
+    random login (only its `{SHA}` hash kept). The code (`bipbuddy1.…`, QR code) holds address, login and,
+    for the home network, the store certificate's fingerprint; it works once, and is removed after 7 days if
+    unused. Old versions are removed only in a window the friend opens (`bip buddy allow-cleanup`, 48 h, then
+    add-only again by itself; `bip buddy cleanup` on your side).
+  - Reached through Tailscale (the friend shares the box: Tailscale Serve on port 8560+), the friend's own
+    domain (`backup.<domain>`, one Cloudflare path per friend, to that store only), or the home network
+    (HTTPS with the store's own certificate, pinned by the code). Never published without a login.
+  - Admin page helper: new fixed actions `buddy_status`, `buddy_join` (the code as a secret, never in the
+    argument list or the output), `buddy_backup`, `buddy_check`, `buddy_invite`, `buddy_allow_cleanup`,
+    `buddy_kit` (quick call only, after the admin password; never a job). The helper now refuses to run the
+    two secret outputs (`password`, `buddy_kit`) as jobs.
+  - Tests: `tests/buddy.sh` (codes, kit, settings, warnings, routes; no containers), `tests/buddy-e2e.sh` (real
+    restic + rest-server on 127.0.0.1: copy, refused deletes, other logins refused, quota, clean-up window,
+    restore with the kit), web tests for the new actions.
+- New settings: `BIP_BUDDY_DIR`, `BIP_BUDDY_PORT`, `BIP_BUDDY_UID`, `BIP_BUDDY_UPLOAD_KBPS`,
+  `BIP_BUDDY_DOWNLOAD_KBPS`, `BIP_BUDDY_CHECK_DAYS`, `BIP_BUDDY_CLIENT_NET`, `BIP_DOMAIN_BACKUP`.
+
 - **"Our videos" in BipPlay** (both apps installed): `BIPPLAY_BIPPIC_URL` (BipPic on the private Docker network) is
   written with the circle-invite settings, so BipPlay shows the family's own videos from BipPic (the family TV set,
   family only, stream only). `bip update` adds it to existing installs. See docs/settings.md.

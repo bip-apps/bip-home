@@ -48,7 +48,10 @@ FAIL_GLOBAL = 30
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css", "icon.svg": "image/svg+xml"}
 # What the page may ask the helper to run (the helper checks the arguments again, and has its own list).
 ACTIONS = {"status", "doctor", "info", "access_list", "pair", "invite", "passkey", "backup", "backup_list",
-           "backup_dir", "update_check", "update", "access_add", "access_remove", "setup", "apply", "facts"}
+           "backup_dir", "update_check", "update", "access_add", "access_remove", "setup", "apply", "facts",
+           # Back up at a friend's (docs/buddy.md). The recovery kit is not here: /api/reveal only.
+           "buddy_join", "buddy_backup", "buddy_check", "buddy_invite", "buddy_allow_cleanup"}
+RE_BUDDY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
                                "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
@@ -395,6 +398,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.relay({"op": "job", "job": (q.get("id") or [""])[0][:64], "offset": max(0, off)})
         if path == "/api/backups":
             return self.api_call("backup_list")
+        if path == "/api/buddy":
+            return self.api_call("buddy_status")
         if path == "/qr":
             d = (q.get("d") or [""])[0]
             if not d or len(d) > 1500:
@@ -525,6 +530,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.send(200, {"ok": True})
 
     def reveal(self, d):
+        if d.get("what") == "buddy_kit":
+            return self.reveal_kit(d)
         if not self.check_pw(d.get("password")):
             return None
         try:
@@ -542,6 +549,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not pw:
             return self.err(404, "No BipPic password here.")
         return self.send(200, {"email": email, "password": pw})
+
+    def reveal_kit(self, d):
+        """The recovery kit of "Back up at a friend's" (a printable page with its passwords): like the BipPic
+        password, only after the admin password is typed again, and never kept by the page."""
+        bid = str(d.get("id") or "")
+        if bid and not RE_BUDDY_ID.match(bid):
+            return self.err(400, "which friend?")
+        if not self.check_pw(d.get("password")):
+            return None
+        try:
+            r = helper({"op": "call", "action": "buddy_kit", "args": {"id": bid} if bid else {}})
+        except HelperDown:
+            return self.err(503, "The bip-home helper isn't running.")
+        out = r.get("out", "") if r.get("ok") else ""
+        i = out.find("<!doctype html>")
+        if r.get("rc") != 0 or i < 0:
+            return self.err(404, "No recovery kit here (back up at a friend's first).")
+        return self.send(200, {"html": out[i:], "name": f"bip-recovery-kit{'-' + bid if bid else ''}.html"})
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):

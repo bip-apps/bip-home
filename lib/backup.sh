@@ -8,6 +8,8 @@
 #   bippic/         BipPic database (consistent SQLite copy) and files
 #   pocket-id/      Pocket ID data (accounts, passkeys)
 
+# The photos themselves: copy the photos folder to another disk, and/or back up at a friend's
+# (bip buddy, lib/buddy.sh): an encrypted copy of the photos and of the newest file below.
 cmd_backup() {
   local to="$CONF_BACKUP_DIR" quiet=0
   while [ $# -gt 0 ]; do
@@ -96,7 +98,9 @@ backup_install_cron() {
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 BIP_HOME=$BIP_HOME
-30 3 * * * root $CONF_BIN_DIR/bip backup --quiet >>/var/log/bip-home-backup.log 2>&1
+30 3 * * * root $CONF_BIN_DIR/bip backup --quiet >>/var/log/bip-home-backup.log 2>&1; $CONF_BIN_DIR/bip buddy nightly >>/var/log/bip-home-buddy.log 2>&1
+# Back up at a friend's (docs/buddy.md): friends' stores kept running, unused invites and clean-up windows closed.
+17 * * * * root $CONF_BIN_DIR/bip buddy store-sync --quiet >>/var/log/bip-home-buddy.log 2>&1
 EOF
   chmod 644 /etc/cron.d/bip-home
 }

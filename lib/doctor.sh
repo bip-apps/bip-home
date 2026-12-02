@@ -146,6 +146,7 @@ except Exception: print("")') "
     [ -f /etc/cron.d/bip-home ] && d_ok "Nightly backup is scheduled (3:30)." || { d_bad "Nightly backup isn't scheduled."; d_fix "bip apply"; }
   fi
   case "$CONF_BACKUP_DIR" in "$BIP_HOME"*) warn "Backups are on the same disk as the server. Better: bip config backup-dir /mnt/other-disk/bip" ;; esac
+  buddy_doctor
 
   say ""
   if [ "$D_PROBLEMS" = 0 ]; then say "${C_G}All good.${C_0}"; else say "${C_Y}$D_PROBLEMS problem(s) found. See 'What to do' above.${C_0}"; fi

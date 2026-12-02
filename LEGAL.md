@@ -44,10 +44,25 @@ bip-home's nightly backup does **not** include your photo files and is kept on t
 default: keep your own copies on another disk or in another place (see the README's *Backups*). The
 project **never receives** your photos, videos, settings or secrets, and cannot recover them for you.
 
+### Backing up at a friend's
+
+If you use **Back up at a friend's** ([docs/buddy.md](docs/buddy.md)), you and a friend lend each other disk
+space. It is an arrangement **between the two of you**: the bip-apps contributors are not part of it.
+
+- **Your copy at a friend's** is encrypted on your box with a password that only you have (on your printed
+  recovery kit). **Lose the kit and your box, and the copy can't be opened by anyone**, including your friend
+  and the bip-apps contributors. Your friend's box may also be switched off, break or be removed: it is one
+  more copy, not a guarantee. Keep your own copies too.
+- **When you keep a copy for a friend**, you store their **encrypted** data on your disk: you can't read it
+  (bip-home gives you no way to). **Agree together** on the space, on how long you keep it, and on what happens
+  when one of you stops (`bip buddy remove`). Only keep copies for people you know and trust to use it for
+  their own photos and backups: you remain responsible for your own disk and internet connection.
+
 ## 3. What it installs
 
 bip-home downloads and installs other programs from their official sources: BipPlay, BipPic,
-Immich, Pocket ID, Caddy, cloudflared, Docker, Tailscale and their dependencies. Each keeps **its own
+Immich, Pocket ID, Caddy, cloudflared, restic and rest-server (only for Back up at a friend's), Docker,
+Tailscale and their dependencies. Each keeps **its own
 license and its own terms**, and bip-home's MIT license does not change them. Using Tailscale,
 Cloudflare or a domain name also means accepting those providers' terms (for example, Cloudflare's
 terms on video streaming).

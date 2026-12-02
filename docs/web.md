@@ -55,8 +55,15 @@ only another way to run the `bip` command: everything it does, `bip` does too, w
   | backup / backup_dir | `bip backup [--to DIR]`, `bip config backup-dir DIR` | full path under `/mnt`, `/media`, `/srv`, `/home`, `/data`, `/backup` (at least 3 levels deep) or the bip-home folder; no `..` |
   | update_check / update | `bip update --dry-run`, `bip update --yes` | nothing to check |
   | password (only after the admin password is typed again) | `bip password` | its output is never kept |
+  | buddy_status, buddy_backup, buddy_check | `bip buddy status`, `bip buddy backup`, `bip buddy check` ([buddy.md](buddy.md)) | nothing to check |
+  | buddy_join | `bip buddy join [--name NAME]` | the code (`bipbuddy1.` + 40-2000 URL-safe characters) goes as the environment variable `BIP_BUDDY_CODE`, never in the argument list, blanked from the output; name as for invites |
+  | buddy_invite | `bip buddy invite --name NAME --from NAME --quota GB [--mode M]` | names as for invites, space 1-100000 GB, mode |
+  | buddy_allow_cleanup | `bip buddy allow-cleanup <id> --hours N` | id (`a-z0-9-`, 2-31 characters), hours 1-168 |
+  | buddy_kit (only after the admin password is typed again) | `bip buddy kit [id] --stdout` | id as above; a quick call, never a job, its output (the printable kit) is never kept |
 
-  Everything else is refused, including by the page itself (`bip uninstall`, `bip secret`, `bip logs`...). Changes
+  Everything else is refused, including by the page itself (`bip uninstall`, `bip secret`, `bip logs`, and
+  `bip buddy restore / cleanup / leave / remove`...). The two outputs that are secrets on purpose (`password`,
+  `buddy_kit`) are refused as jobs: only the page's password-checked reveal can ask for them. Changes
   (setup, update, access, backup, apply) run one at a time; read-only actions can run meanwhile. Output is kept in
   memory for the last 20 jobs, with the Cloudflare tokens and PIN blanked out (any long `eyJ...` text too).
 - **No terminal questions**: the helper runs `bip` with `BIP_YES=1` (the page asks everything up front) and

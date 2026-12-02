@@ -14,7 +14,7 @@ if [ "$(id -u)" != 0 ] && [ -d "$BIP_HOME" ] && [ ! -w "$BIP_HOME" ] && [ "${1:-
   exec sudo -E "$BIP_SELF" "$@"
 fi
 
-for _f in common compose access bipplay bippic invite backup update doctor web box; do
+for _f in common compose access bipplay bippic invite backup buddy update doctor web box; do
   # shellcheck source=/dev/null
   . "$BIP_APP_DIR/lib/$_f.sh"
 done
@@ -44,6 +44,8 @@ bip-home $BIP_VERSION - your BipPlay / BipPic home server
   bip update [--dry-run]       safe update (backup first, health checks, rollback)
   bip backup [--to FOLDER]     back up settings and databases now (also runs every night)
   bip config backup-dir FOLDER where nightly backups go (best: another disk)
+  bip buddy                    back up at a friend's: an encrypted copy of your photos and backups on a
+                               friend's Bip box (and theirs on yours). bip buddy help, docs/buddy.md
   bip logs [service]           recent logs (bipplay, bippic, pocket-id, caddy, cloudflared, immich)
   bip apply                    re-create everything from the settings (safe to run anytime)
   bip box                      Bip box (a Raspberry Pi or mini-PC finished in the browser): its state
@@ -106,6 +108,7 @@ apply_all() {
   has_app bipplay && { bipplay_wait 900 || true; }
   has_app bippic && { bippic_wait || true; }
   tailscale_sync
+  buddy_store_sync || true
   backup_install_cron
   conf_save
 }
@@ -280,6 +283,7 @@ cmd_uninstall() {
     [ "$w" = DELETE ] || die "Not confirmed: nothing deleted."
   fi
   tailscale_unserve_all
+  buddy_remove_all_stores   # friends' encrypted copies stay in $CONF_BUDDY_DIR unless --delete-data
   web_remove
   box_remove
   local vol=(); [ $delete = 1 ] && vol=(--volumes)
@@ -293,6 +297,7 @@ cmd_uninstall() {
   if [ $delete = 1 ]; then
     case "$CONF_PHOTOS_DIR" in "$BIP_HOME"/*) ;; *) warn "Photos outside $BIP_HOME were kept: $CONF_PHOTOS_DIR" ;; esac
     case "$CONF_BACKUP_DIR" in "$BIP_HOME"/*) ;; *) warn "Backups outside $BIP_HOME were kept: $CONF_BACKUP_DIR" ;; esac
+    case "$CONF_BUDDY_DIR" in "$BIP_HOME"/*) ;; *) [ -d "$CONF_BUDDY_DIR" ] && warn "Friends' copies outside $BIP_HOME were kept: $CONF_BUDDY_DIR" ;; esac
     rm -rf "$BIP_HOME"
     ok "Everything was removed."
   else
@@ -306,6 +311,11 @@ case "$cmd" in
   help|-h|--help) usage ;;
   version|--version) echo "bip-home $BIP_VERSION" ;;
   setup) cmd_setup "$@" ;;
+  buddy)
+    conf_load
+    # Restoring works on a new box before (or without) setup; everything else needs an installed box.
+    case "${1:-}" in restore|help|-h|--help) ;; *) require_installed ;; esac
+    cmd_buddy "$@" ;;
   *)
     conf_load
     case "$cmd" in

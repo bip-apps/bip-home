@@ -59,6 +59,23 @@ command overrides the saved value for that command.
 | `BIP_BOX_CODE_TTL` | `259200` (72 hours) | how long the setup code works after each start of the box |
 | `BIP_BOX_USER` | `bip` | the account an `ssh_key=` from `bip-box.txt` is added to |
 
+## Back up at a friend's (`bip buddy`, [buddy.md](buddy.md))
+
+| Variable | Default | |
+|---|---|---|
+| `BIP_BUDDY_DIR` | `$BIP_DATA_DIR/buddies` | where the encrypted copies you keep for friends go (best: a big disk) |
+| `BIP_BUDDY_PORT` | `8460` | port of the first friend's store (127.0.0.1; on the home address for a home-network store); next friends +1. Tailscale HTTPS port: +100 (`8560`) |
+| `BIP_BUDDY_UID` | `10791` | user of the store containers (owns their folders) |
+| `BIP_BUDDY_UPLOAD_KBPS` | `1250` | upload limit of your copies, KiB/s (`0` = none); also `bip buddy limit` |
+| `BIP_BUDDY_DOWNLOAD_KBPS` | `2500` | download limit of the weekly check, KiB/s (`0` = none) |
+| `BIP_BUDDY_CHECK_DAYS` | `7` | how often a part (1/52) of your copy is read back and verified |
+| `BIP_BUDDY_CLIENT_NET` | `bridge` | Docker network of the restic container (`host` in tests, to reach 127.0.0.1) |
+| `BIP_DOMAIN_BACKUP` | `backup.<your domain>` | the public name of the stores, with your own domain |
+
+Files: `/opt/bip-home/buddy/` (settings and state, the recovery kit file until you delete it),
+`/opt/bip-home/secrets/buddy/` (passwords, mode 600). Logs: `/var/log/bip-home-buddy.log` (no passwords).
+Images: `restic/restic:0.18.1`, `restic/rest-server:0.14.0` (pinned).
+
 ## Versions and sources
 
 | Variable | Default |
@@ -89,6 +106,11 @@ starting anything; it also checks the circle-invite settings (one token in both 
 again, added to older env files). `tests/invite.sh` runs `bip invite circle` against a fake BipPic server on
 127.0.0.1 (no containers). `tests/box.sh` checks `bip box` (bip-box.txt, the setup code, the files `bip box enable`
 writes) in a temporary folder; `tests/test_box.py` checks the cloud-init files in `box/` (`python -m pytest tests`).
+`tests/buddy.sh` checks "Back up at a friend's" without containers (codes, kit, settings, warnings, Cloudflare
+paths). `tests/buddy-e2e.sh` runs it for real in a throwaway setup (containers `biphome-test-*`, network
+`biphome-test-net`, ports 18460+ on 127.0.0.1, folders `/tmp/biphome-test-e2e.*`, removed at the end; needs the
+`docker` group): copy, refused deletes, other logins refused, a full store, the clean-up window, restore with the
+kit. `BIP_BUDDY_TEST_MAX_BYTES` (tests only) gives a store a tiny size limit.
 
 ## Generated settings for circle invites (both apps)
 
