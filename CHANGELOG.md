@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-02
+
 ### Added
 
 - **Back up at a friend's** ([docs/buddy.md](docs/buddy.md), `bip buddy`, admin page Backups): two households

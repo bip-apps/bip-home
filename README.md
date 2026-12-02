@@ -55,7 +55,7 @@ step by step, and troubleshooting: **[docs/box.md](docs/box.md)**.
 Trying it with someone for the first time? **[docs/first-try.md](docs/first-try.md)** is a step-by-step guide for
 them, plus a checklist and short questionnaire for you.
 
-> Status: **early version (0.4)**. BipPlay setup is tested end to end. BipPic setup automates every step of
+> Status: **early version (0.5)**. BipPlay setup is tested end to end. BipPic setup automates every step of
 > BipPic's manual guide, but has not yet run end to end on a fresh machine (see [Limits](#honest-limits)).
 
 ---
