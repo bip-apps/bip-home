@@ -55,6 +55,7 @@ for apps in "bipplay" "bippic" "bipplay bippic"; do
       if has_circle; then
         [ "${#t1}" = 64 ] && [ "$t1" = "$t2" ] && [ "$t1" = "$(secret_get CIRCLE_INVITE_TOKEN)" ] || { echo "circle token wrong"; exit 1; }
         grep -qx "BIPPIC_BIPPLAY_URL=http://biprendertest-bipplay:8787" "$d/run/bippic.env" || { echo "BIPPIC_BIPPLAY_URL wrong"; exit 1; }
+        grep -qx "BIPPLAY_BIPPIC_URL=http://biprendertest-bippic:8790" "$d/run/bipplay.env" || { echo "BIPPLAY_BIPPIC_URL wrong"; exit 1; }
         want=""; [ -n "$(passkey_mode)" ] && want="$(url_photos "$(passkey_mode)")"
         grep -qx "BIPPLAY_INVITE_PAGE_URL=$want" "$d/run/bipplay.env" || { echo "BIPPLAY_INVITE_PAGE_URL wrong"; exit 1; }
         grep -q "^BIPPLAY_PUBLIC_URL=https://" "$d/run/bipplay.env" || { echo "BIPPLAY_PUBLIC_URL missing"; exit 1; }
@@ -63,7 +64,7 @@ for apps in "bipplay" "bippic" "bipplay bippic"; do
         [ -z "$(update_settings)" ] || { echo "rendering again changed the env files"; exit 1; }
         [ "$(sed -n 's/^BIPPIC_BIPPLAY_INVITE_TOKEN=//p' "$d/run/bippic.env")" = "$t1" ] || { echo "circle token rotated"; exit 1; }
         # An install from before circle invites: `bip update` adds the settings (reported as changed).
-        sed -i '/^BIPPIC_BIPPLAY_/d' "$d/run/bippic.env"; sed -i '/^BIPPLAY_INVITE_PAGE_/d' "$d/run/bipplay.env"
+        sed -i '/^BIPPIC_BIPPLAY_/d' "$d/run/bippic.env"; sed -i '/^BIPPLAY_INVITE_PAGE_/d;/^BIPPLAY_BIPPIC_URL=/d' "$d/run/bipplay.env"
         [ "$(update_settings)" = " bippic bipplay" ] || { echo "update didn't add the circle settings"; exit 1; }
         [ "$(sed -n 's/^BIPPLAY_INVITE_PAGE_TOKEN=//p' "$d/run/bipplay.env")" = "$t1" ] || { echo "circle token rotated on update"; exit 1; }
       else

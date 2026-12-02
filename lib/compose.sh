@@ -102,6 +102,8 @@ EOF
     {
       echo "BIPPLAY_INVITE_PAGE_TOKEN=$(circle_token)"
       echo "BIPPLAY_INVITE_PAGE_URL=$(bippic_family_url)"
+      # "Our videos" (the family's own videos from BipPic, family only): BipPic on the private network, same token.
+      echo "BIPPLAY_BIPPIC_URL=http://$(cname bippic):8790"
     } >>"$RUN_DIR/bipplay.env"
   fi
 }

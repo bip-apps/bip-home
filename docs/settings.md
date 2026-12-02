@@ -102,4 +102,5 @@ Written by `bip apply` / `bip update` into `/opt/bip-home/run/*.env` (don't edit
 | `bipplay.env` | `BIPPLAY_INVITE_PAGE_TOKEN` | the same token |
 | `bipplay.env` | `BIPPLAY_INVITE_PAGE_URL` | BipPic's family address (`BIPPIC_PUBLIC_URL`); empty while BipPic's family features are off (Home Wi-Fi only) |
 | `bipplay.env` | `BIPPLAY_PUBLIC_URL` | BipPlay's address as phones reach it (already set before) |
+| `bipplay.env` | `BIPPLAY_BIPPIC_URL` | `http://<prefix>bippic:8790` (private Docker network): BipPlay's "Our videos", the family's own videos from BipPic, family only. BipPic answers only with the shared token and never through a proxy; needs BipPic's family features (Tailscale or a domain), otherwise BipPlay simply shows no "Our videos" |
 | both | `*_TLS_FINGERPRINT` | the Home Wi-Fi certificate (same file for both apps), empty without Home Wi-Fi |

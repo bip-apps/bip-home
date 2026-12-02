@@ -4,6 +4,10 @@
 
 ### Added
 
+- **"Our videos" in BipPlay** (both apps installed): `BIPPLAY_BIPPIC_URL` (BipPic on the private Docker network) is
+  written with the circle-invite settings, so BipPlay shows the family's own videos from BipPic (the family TV set,
+  family only, stream only). `bip update` adds it to existing installs. See docs/settings.md.
+
 - **LEGAL.md** (free forever, no warranty, what it installs, trademarks, your responsibility, contact) and
   **SECURITY.md** (private vulnerability reports), linked from a short "Free, open source, no warranty" box in the README.
 
