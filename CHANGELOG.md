@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-05
+
 ### Added
 
 - **Automatic safe updates, on by default**: every Sunday at 4:00, after the night's backup, `bip update` runs by
