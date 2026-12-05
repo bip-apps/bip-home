@@ -20,10 +20,19 @@ immich_version() {
 }
 
 cmd_update() {
-  local dry=0
+  local dry=0 auto=0
   while [ $# -gt 0 ]; do
-    case "$1" in --dry-run|-n) dry=1; shift ;; --yes|-y) BIP_YES=1; shift ;; *) die "Usage: bip update [--dry-run]" ;; esac
+    case "$1" in
+      --dry-run|-n) dry=1; shift ;;
+      --yes|-y) BIP_YES=1; shift ;;
+      --auto) auto=1; BIP_YES=1; shift ;;   # the Sunday run (cron): same steps, result kept for the admin page
+      *) die "Usage: bip update [--dry-run]" ;;
+    esac
   done
+  [ "$auto" = 1 ] && say "== Automatic update, $(date '+%Y-%m-%d %H:%M') =="
+  # The admin page shows when the last update ran and how it went ("ok" or the parts that went back).
+  update_record() { [ "$dry" = 1 ] && return 0; date +%s >"$BIP_HOME/.last-update"; printf '%s
+' "$1" >"$BIP_HOME/.last-update-status"; }
 
   step "Checking for updates"
   local self="$SRC_DIR/bip-home" s_self="n/a" s_play="n/a" s_pic="n/a" imm_now=""
@@ -46,11 +55,19 @@ cmd_update() {
   fi
 
   # 0. bip-home itself first (its fixes may matter for the rest); then re-run with the new code.
+  #    Safety net: the new scripts are checked before they are used; broken ones go back to the old ones.
   if [ "${s_self%% *}" = new ] && [ -z "${BIP_UPDATED_SELF:-}" ]; then
     step "Updating bip-home"
+    local self_old; self_old="$(git -C "$self" rev-parse HEAD)"
     git -C "$self" reset -q --hard FETCH_HEAD
-    install_cli_files "$self"
-    BIP_UPDATED_SELF=1 exec "$CONF_BIN_DIR/bip" update ${BIP_YES:+--yes}
+    if ! self_scripts_ok "$self"; then
+      bad "The new bip-home scripts don't pass their check: keeping the current version."
+      git -C "$self" reset -q --hard "$self_old"
+      update_record "bip-home went back"
+    else
+      install_cli_files "$self"
+      BIP_UPDATED_SELF=1 exec "$CONF_BIN_DIR/bip" update ${BIP_YES:+--yes} $( [ "$auto" = 1 ] && echo --auto )
+    fi
   fi
 
   # 1. Backup.
@@ -124,16 +141,35 @@ cmd_update() {
     app_healthy "$app" || failed="$failed $app"
   done
   tailscale_sync
+  backup_install_cron   # the schedule this version wants (e.g. automatic updates for older installs)
   web_refresh
   buddy_store_sync --quiet || failed="$failed backup-stores"   # friends' stores follow bip-home's pinned image
 
   # Only our own leftover builds (labelled by compose), never other images on this computer.
   docker image prune -f --filter "label=com.docker.compose.project=$CONF_PROJECT" >/dev/null 2>&1 || true
   if [ -z "$failed" ]; then
+    update_record ok
     ok "Everything is up to date and healthy."
   else
+    update_record "went back:$failed"
     die "Some parts were rolled back:$failed. Your data is safe (backup above). Run: bip doctor"
   fi
+}
+
+# bip-home's own scripts parse (bash -n) and the runner page's Python compiles: a broken download never runs.
+self_scripts_ok() {
+  local d="$1" f
+  for f in "$d/bin/bip" "$d"/lib/*.sh "$d/install.sh"; do
+    [ -f "$f" ] || continue
+    bash -n "$f" 2>/dev/null || { warn "  $(basename "$f") has an error"; return 1; }
+  done
+  if command -v python3 >/dev/null 2>&1; then
+    for f in "$d"/web/runner.py "$d"/web/app/server.py; do
+      [ -f "$f" ] || continue
+      python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f" 2>/dev/null         || { warn "  $(basename "$f") has an error"; return 1; }
+    done
+  fi
+  return 0
 }
 
 # Re-renders the env files and prints the apps whose env file changed (" bippic bipplay").
@@ -153,8 +189,32 @@ update_settings() {
 }
 
 app_healthy() {
+  local since; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   case "$1" in
-    bipplay) bipplay_wait "${BIP_HEALTH_TIMEOUT:-600}" ;;
-    bippic) bippic_wait ;;
+    bipplay) bipplay_wait "${BIP_HEALTH_TIMEOUT:-600}" || return 1 ;;
+    bippic) bippic_wait || return 1 ;;
   esac
+  app_works "$1" "$since"
+}
+
+# More than "/health answers": one real page answers too, and the app logged no crash while starting.
+# (A library update once made every real request fail while the app still started.)
+app_works() {
+  local app="$1" since="$2" i
+  # BipPlay: its profiles page (every BipPlay server has it). BipPic: /health above, and the log below
+  # (its pages need a signed-in family member).
+  if [ "$app" = bipplay ]; then
+    for i in 1 2 3; do
+      http GET "http://127.0.0.1:${CONF_PORT_BIPPLAY}/profiles" "" "$(bipplay_auth_header)"
+      case "$HTTP_CODE" in 2*) break ;; esac
+      [ "$i" = 3 ] && { bad "$app starts, but its pages answer HTTP ${HTTP_CODE:-none}."; return 1; }
+      sleep 5
+    done
+  fi
+  sleep "${BIP_CRASH_WATCH_S:-20}"
+  if docker logs --since "$since" "$(cname "$app")" 2>&1 | grep -q "Traceback (most recent call last)"; then
+    bad "$app logged an error while starting (bip logs $app)."
+    return 1
+  fi
+  ok "$app answers normally."
 }

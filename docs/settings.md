@@ -25,6 +25,7 @@ command overrides the saved value for that command.
 | `BIP_PHOTOS_DIR` | `$BIP_DATA_DIR/photos` (Immich's `UPLOAD_LOCATION`) |
 | `BIP_BACKUP_DIR` | `$BIP_HOME/backups` (change later: `bip config backup-dir`) |
 | `BIP_BACKUP_KEEP` | `14` |
+| `BIP_AUTO_UPDATE` | `weekly`: safe updates by themselves, Sundays 4:00 (after the backup, with rollback); `off`: only by hand. Later: `bip config auto-updates on\|off` |
 | `BIP_BIN_DIR` | `/usr/local/bin` (where the `bip` command goes) |
 
 ## Names and ports (all on 127.0.0.1 unless said)

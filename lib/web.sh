@@ -217,6 +217,9 @@ web_facts() {
   emit backup_dir "$CONF_BACKUP_DIR"
   emit last_backup "$(cat "$BIP_HOME/.last-backup" 2>/dev/null || echo 0)"
   emit last_backup_status "$(cat "$BIP_HOME/.last-backup-status" 2>/dev/null || true)"
+  emit auto_update "${CONF_AUTO_UPDATE:-weekly}"
+  emit last_update "$(cat "$BIP_HOME/.last-update" 2>/dev/null || echo 0)"
+  emit last_update_status "$(cat "$BIP_HOME/.last-update-status" 2>/dev/null || true)"
   [ "$done" = 1 ] || return 0
   emit passkey_mode "$(passkey_mode)"
   # 1 = "Photos and videos" invites (one QR code) can be made: both apps, BipPic's family on.

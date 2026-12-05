@@ -852,7 +852,29 @@ function tabUpdates() {
     if (!confirm("Update now? It makes a backup first, and puts back the previous version of anything that doesn't start. It takes 5-20 minutes; the apps may be unavailable for a few minutes.")) return;
     longJob("update", {}, {}, "Updating", { back: "updates", okText: "Everything is up to date.", failText: "Some parts went back to the previous version." });
   });
-  show(h("h1", { text: "Updates" }),
+  // Automatic updates (on by default): Sundays at 4:00, after the backup, with the same safety steps.
+  const autoOn = (FACTS.auto_update || "weekly") === "weekly";
+  const st = FACTS.last_update_status || "";
+  const lastLine = FACTS.last_update && FACTS.last_update !== "0"
+    ? "Last update: " + ago(FACTS.last_update) + (st === "ok" ? ", everything healthy." : st ? " (" + st + ")." : ".")
+    : "No update has run yet.";
+  const toggle = h("button", { type: "button", text: autoOn ? "Turn automatic updates off" : "Turn automatic updates on" });
+  toggle.addEventListener("click", async () => {
+    toggle.disabled = true;
+    try {
+      await runQuick("auto_updates", { on: autoOn ? "off" : "on" });
+      await loadFacts().catch(() => {});
+      tabUpdates();
+    } catch (e) { toggle.disabled = false; out.replaceChildren(msg("bad", e.message)); }
+  });
+  const autoCard = h("div", { class: "card" },
+    h("p", {}, h("b", { text: autoOn ? "Automatic updates: on" : "Automatic updates: off" })),
+    h("p", { class: "hint", text: autoOn
+      ? "Every Sunday at 4:00, after the night's backup. Anything that doesn't come back healthy goes back to the previous version by itself."
+      : "Nothing updates by itself. Use “Update now” below when you want." }),
+    h("p", { class: "hint", text: lastLine }),
+    h("div", { class: "actions" }, toggle));
+  show(h("h1", { text: "Updates" }), autoCard,
     h("div", { class: "card" }, h("ol", { class: "steps" },
       h("li", { text: "A backup first (with the photo database)." }),
       h("li", { text: "bip-home itself, then Immich (same major version only), BipPic, BipPlay." }),

@@ -30,7 +30,7 @@ the link on a computer) **on your home Wi-Fi**, and finish there, with big butto
 
 Afterwards the same page is your **admin page** (`http://<server address>:8090`, on your home Wi-Fi only):
 status and health checks, **Invite someone** (QR code for a new adult or kid; with both apps, one QR code for photos and videos), **Connect a device**, **Backups**,
-**Updates** (with automatic rollback), and **Access** (add or remove Home Wi-Fi, Tailscale, your domain).
+**Updates** (automatic every Sunday night, with automatic rollback; can be turned off), and **Access** (add or remove Home Wi-Fi, Tailscale, your domain).
 Lost the address or the password? On the server: `bip web` (new sign-in link) or `bip web --reset-password`.
 How it works and its security: [docs/web.md](docs/web.md).
 
@@ -188,14 +188,18 @@ fingerprint; links to a home IP address carry it, links to a name (Tailscale, do
 
 ## Updates
 
-`bip update` (see what it would do first with `bip update --dry-run`):
+**They happen by themselves**: every Sunday at 4:00, after the night's backup, with every safety step below. The
+admin page (Updates) shows when the last one ran and how it went, and turns it off; so does
+`bip config auto-updates off` (`on` to turn it back). By hand, any time: `bip update` (see what it would do first
+with `bip update --dry-run`):
 
 1. makes a **backup** (with an Immich database dump);
-2. updates bip-home itself;
+2. updates bip-home itself (its new scripts are checked first; broken ones are never run);
 3. **Immich**: newer **v3.x** images (a new major version is never installed automatically); if Immich doesn't
    come back healthy, it returns to the version that was running;
 4. **BipPic server**, then **BipPlay server**: the running image is kept as `previous`, the new code is built and
-   started, and if the health check fails it goes **back to the previous version** automatically;
+   started, and it must answer its health check **and** a real page without logging a crash; otherwise it goes
+   **back to the previous version** automatically;
 5. Pocket ID, Caddy and cloudflared follow the versions pinned by bip-home.
 
 Settings a new bip-home version adds (for example the circle-invite link between BipPic and BipPlay) are written

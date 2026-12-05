@@ -188,6 +188,11 @@ def build(action, args=None, secrets=None):
     if action == "backup":
         to = _s(args, "to")
         return [BIP, "backup"] + (["--to", _backup_dir(to)] if to else []), env
+    if action == "auto_updates":
+        on = _s(args, "on")
+        if on not in ("on", "off"):
+            raise Refused("on: on or off")
+        return [BIP, "config", "auto-updates", on], env
     if action == "backup_dir":
         return [BIP, "config", "backup-dir", _backup_dir(_s(args, "dir"))], env
     # --- Back up at a friend's ---

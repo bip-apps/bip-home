@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+
+- **Automatic safe updates, on by default**: every Sunday at 4:00, after the night's backup, `bip update` runs by
+  itself (`--auto`) with the same steps as by hand: a backup first, each app checked, and anything that doesn't come
+  back healthy returns to its previous version. Admin page → Updates: "Automatic updates: on/off" and when the last
+  update ran and how it went. `bip config auto-updates off|on` (or `BIP_AUTO_UPDATE=off` when installing).
+  Log: `/var/log/bip-home-update.log`.
+
+### Changed
+
+- **A stronger check after an update**: besides `/health`, BipPlay's profiles page must answer, and neither app may
+  log a crash (Python traceback) while starting; otherwise it goes back to the previous version. (A library update
+  once made every real request fail while the app still started.)
+- **bip-home's own update checks its new scripts first** (`bash -n` on every script, the admin page's Python
+  parsed): a broken download keeps the current version instead of running.
+
 ## 0.5.0 - 2026-12-02
 
 ### Added

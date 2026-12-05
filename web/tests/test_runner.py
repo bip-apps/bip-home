@@ -85,6 +85,13 @@ class BuildTest(unittest.TestCase):
             with self.assertRaises(runner.Refused, msg=d):
                 runner.build("backup_dir", {"dir": d})
 
+    def test_auto_updates_switch(self):
+        self.assertEqual(runner.build("auto_updates", {"on": "off"})[0], [BIP, "config", "auto-updates", "off"])
+        self.assertEqual(runner.build("auto_updates", {"on": "on"})[0], [BIP, "config", "auto-updates", "on"])
+        for bad in ("", "yes", "on; rm -rf /", "weekly"):
+            with self.assertRaises(runner.Refused, msg=bad):
+                runner.build("auto_updates", {"on": bad})
+
     def test_access(self):
         self.assertEqual(runner.build("access_add", {"mode": "wifi"})[0], [BIP, "access", "add", "lan"])
         argv, env = runner.build("access_add", {"mode": "domain", "domain": "photos.example.org"},

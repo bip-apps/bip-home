@@ -102,5 +102,13 @@ BIP_HOME=$BIP_HOME
 # Back up at a friend's (docs/buddy.md): friends' stores kept running, unused invites and clean-up windows closed.
 17 * * * * root $CONF_BIN_DIR/bip buddy store-sync --quiet >>/var/log/bip-home-buddy.log 2>&1
 EOF
+  # Automatic safe updates (on unless "bip config auto-updates off"): Sundays at 4:00, after the backup.
+  # Same steps as "bip update": a backup first, each app checked, and the previous version back if it fails.
+  if [ "${CONF_AUTO_UPDATE:-weekly}" = weekly ]; then
+    cat >>/etc/cron.d/bip-home <<EOF
+# Automatic safe updates (bip config auto-updates off|on). Log: /var/log/bip-home-update.log
+0 4 * * 0 root $CONF_BIN_DIR/bip update --yes --auto >>/var/log/bip-home-update.log 2>&1
+EOF
+  fi
   chmod 644 /etc/cron.d/bip-home
 }

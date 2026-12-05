@@ -48,7 +48,7 @@ FAIL_GLOBAL = 30
 STATIC_FILES = {"app.js": "text/javascript", "style.css": "text/css", "icon.svg": "image/svg+xml"}
 # What the page may ask the helper to run (the helper checks the arguments again, and has its own list).
 ACTIONS = {"status", "doctor", "info", "access_list", "pair", "invite", "passkey", "backup", "backup_list",
-           "backup_dir", "update_check", "update", "access_add", "access_remove", "setup", "apply", "facts",
+           "backup_dir", "auto_updates", "update_check", "update", "access_add", "access_remove", "setup", "apply", "facts",
            # Back up at a friend's (docs/buddy.md). The recovery kit is not here: /api/reveal only.
            "buddy_join", "buddy_backup", "buddy_check", "buddy_invite", "buddy_allow_cleanup"}
 RE_BUDDY_ID = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")

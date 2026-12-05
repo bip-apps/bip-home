@@ -44,6 +44,7 @@ bip-home $BIP_VERSION - your BipPlay / BipPic home server
   bip update [--dry-run]       safe update (backup first, health checks, rollback)
   bip backup [--to FOLDER]     back up settings and databases now (also runs every night)
   bip config backup-dir FOLDER where nightly backups go (best: another disk)
+  bip config auto-updates on|off  automatic safe updates, Sundays 4:00 (on by default)
   bip buddy                    back up at a friend's: an encrypted copy of your photos and backups on a
                                friend's Bip box (and theirs on yours). bip buddy help, docs/buddy.md
   bip logs [service]           recent logs (bipplay, bippic, pocket-id, caddy, cloudflared, immich)
@@ -261,8 +262,20 @@ cmd_config() {
     backup-dir) [ -n "${2:-}" ] || die "Usage: bip config backup-dir /mnt/disk/bip-backups"
       mkdir -p "$2" || die "Can't create $2"; CONF_BACKUP_DIR="$(readlink -f "$2")"; conf_save; backup_install_cron; ok "Backups go to $CONF_BACKUP_DIR" ;;
     tz) [ -n "${2:-}" ] || die "Usage: bip config tz Europe/Paris"; CONF_TZ="$2"; conf_save; apply_all ;;
+    auto-updates)
+      case "${2:-}" in
+        on|weekly) CONF_AUTO_UPDATE=weekly ;;
+        off) CONF_AUTO_UPDATE=off ;;
+        *) die "Usage: bip config auto-updates on|off   (now: ${CONF_AUTO_UPDATE:-weekly})" ;;
+      esac
+      conf_save; backup_install_cron
+      if [ "$CONF_AUTO_UPDATE" = weekly ]; then
+        ok "Automatic updates: on (Sundays at 4:00, after the backup; anything that fails goes back by itself)."
+      else
+        ok "Automatic updates: off. Update yourself with: bip update (or the admin page)."
+      fi ;;
     ""|show) grep -v '^#' "$CONF_FILE" ;;
-    *) die "Usage: bip config [show] | backup-dir FOLDER | tz ZONE" ;;
+    *) die "Usage: bip config [show] | backup-dir FOLDER | tz ZONE | auto-updates on|off" ;;
   esac
 }
 
