@@ -104,3 +104,15 @@ td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 th { color: var(--muted); font-weight: 600; }
 .secret { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--bg); padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--warn); overflow-wrap: anywhere; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* Bip Experience: distinct app accents, common server controls; responsive without remote assets. */
+.service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.service-tile { padding: 16px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius); }
+.service-tile .row { gap: 9px; }
+.service-tile.pic .row { color: #8AB4FF; }
+.service-tile.play .row { color: #4EE9FA; }
+.service-tile p { margin-bottom: 0; }
+.archive-summary h2 { margin: 0; font-size: 1.1rem; }
+.archive-summary .btn { margin-top: 12px; width: 100%; }
+.archive-summary .hint { margin-top: 8px; }
+.tabs a { min-height: 44px; display: inline-flex; align-items: center; }

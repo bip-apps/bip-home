@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Admin dashboard: distinct configured-app cards, quick family/device actions, archive status with scope, and warnings separate from successful health checks. No new server endpoints or permissions.
+- A failed or unknown server archive result no longer counts as an OK backup in `bip doctor`. The dashboard distinguishes recorded archive status from a photo copy or restore verification.
+
 ## 0.6.0 - 2026-12-05
 
 ### Added

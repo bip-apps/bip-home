@@ -520,7 +520,7 @@ const TABS = [["status", "Status"], ["invite", "Invite someone"], ["connect", "C
 
 function renderTabs(cur) {
   tabsEl.hidden = false;
-  tabsEl.replaceChildren(...TABS.map(([k, t]) => h("a", { href: "#" + k, class: k === cur ? "on" : "", text: t })));
+  tabsEl.replaceChildren(...TABS.map(([k, t]) => h("a", { href: "#" + k, class: k === cur ? "on" : "", "aria-current": k === cur ? "page" : null, text: t })));
 }
 
 async function route() {
@@ -534,31 +534,89 @@ async function route() {
   } catch (e) { show(msg("bad", e.message)); }
 }
 
+// This is the last recorded archive attempt, not proof that every photo has a copy.
+function archiveSummary(facts, now = Date.now() / 1000) {
+  const raw = String(facts.last_backup ?? "");
+  const t = Number(raw);
+  const status = String(facts.last_backup_status ?? "").trim();
+  if (raw === "0") return { kind: "warn", title: "No archive yet", detail: "Create a server archive in Backups." };
+  if (!/^\d+$/.test(raw) || !Number.isSafeInteger(t) || t <= 0 || t > now)
+    return { kind: "warn", title: "Archive status unknown", detail: "The last-attempt time is missing or invalid." };
+  if (status.startsWith("failed parts:"))
+    return { kind: "bad", title: "Archive incomplete", detail: "Last attempt reported " + status + " · " + ago(t) + "." };
+  if (status !== "ok")
+    return { kind: "warn", title: "Archive result unknown", detail: "Last recorded attempt: " + ago(t) + "." };
+  if (now - t >= 48 * 3600)
+    return { kind: "warn", title: "Archive is overdue", detail: "Last recorded OK result: " + ago(t) + "." };
+  return { kind: "neutral", title: "Archive reported OK", detail: "Last recorded attempt: " + ago(t) + ". Not a restore test." };
+}
+
+function healthSummary(st) {
+  const log = String(st.log || "");
+  if (st.rc !== 0 || /^\s*\[x\]/m.test(log))
+    return { kind: "warn", text: "Some checks need attention. Review the results below." };
+  if (/^\s*\[!\]/m.test(log))
+    return { kind: "warn", text: "Checks completed with warnings. Review the results below." };
+  if (!/^\s*\[ok\]/m.test(log))
+    return { kind: "warn", text: "No health check results were reported." };
+  return { kind: "ok", text: "No issues reported by these checks. This is not a backup or restore verification." };
+}
+
+function archiveCard(facts, withLink = true) {
+  const state = archiveSummary(facts);
+  return h("section", { class: "card archive-summary " + (state.kind === "neutral" ? "" : state.kind), "aria-label": "Server archive" },
+    h("div", { class: "row" }, icon("box"), h("h2", { text: state.title })),
+    h("p", { class: "muted", text: state.detail }),
+    h("p", { class: "hint", text: "Settings and databases only. Photo originals need a separate copy." }),
+    withLink ? h("a", { class: "btn", href: "#backups", text: "Manage backups" }) : null);
+}
+
 function tabStatus() {
-  const apps = (FACTS.apps || "").split(" ").filter(Boolean).map((a) => APP_NAMES[a] || a).join(" + ") || "none";
-  const access = (FACTS.access || "").split(" ").filter(Boolean).map((a) => MODE_NAMES[a] || a).join(", ") || "none";
-  const addr = (FACTS.address_all || []).map((l) => { const [app, mode, url] = l.split(" "); return h("tr", {}, h("td", { text: APP_NAMES[app] || app }), h("td", { text: MODE_NAMES[mode] || mode }), h("td", { class: "mono", text: url })); });
-  const checks = h("div", {}, h("div", { class: "card" }, busyLine("Checking everything (bip doctor)...")));
+  const summary = h("div");
+  const checks = h("div", { "aria-live": "polite" });
   const svc = h("pre", { class: "log" });
-  const again = h("button", { type: "button", text: "Check again", onclick: () => doCheck() });
+  const again = h("button", { type: "button", class: "primary", text: "Check again", onclick: () => doCheck() });
+
+  function renderSummary() {
+    const apps = (FACTS.apps || "").split(" ").filter(Boolean);
+    const access = (FACTS.access || "").split(" ").filter(Boolean).map((a) => MODE_NAMES[a] || a).join(", ") || "Not configured";
+    const appCards = apps.map((a) => h("div", { class: "service-tile " + (a === "bippic" ? "pic" : a === "bipplay" ? "play" : "") },
+      h("div", { class: "row" }, icon(a === "bippic" ? "photo" : a === "bipplay" ? "play" : "box"), h("b", { text: APP_NAMES[a] || a })),
+      h("p", { class: "muted small", text: "Configured · see health checks for service status" })));
+    const addr = (FACTS.address_all || []).map((l) => { const [app, mode, url] = l.split(" "); return h("tr", {}, h("td", { text: APP_NAMES[app] || app }), h("td", { text: MODE_NAMES[mode] || mode }), h("td", { class: "mono", text: url })); });
+    summary.replaceChildren(
+      h("h2", { text: "Your apps" }),
+      appCards.length ? h("div", { class: "service-grid" }, appCards) : msg("warn", "No apps are configured."),
+      h("div", { class: "actions" },
+        h("a", { class: "btn", href: "#connect", text: "Connect a device" }),
+        h("a", { class: "btn", href: "#invite", text: "Invite someone" })),
+      h("h2", { text: "Server overview" }),
+      h("div", { class: "grid" },
+        h("div", { class: "stat" }, h("span", { text: "Access" }), h("b", { text: access })),
+        h("div", { class: "stat" }, h("span", { text: "Free disk" }), h("b", { text: (FACTS.disk_gb || "?") + " GB" })),
+        h("div", { class: "stat" }, h("span", { text: "Memory" }), h("b", { text: (FACTS.mem_gb || "?") + " GB" })),
+        h("div", { class: "stat" }, h("span", { text: "bip-home" }), h("b", { text: FACTS.version || "?" }))),
+      archiveCard(FACTS),
+      ...(addr.length ? [h("details", { class: "card" }, h("summary", { text: "Server addresses" }), h("table", {}, addr))] : []));
+  }
   async function doCheck() {
+    if (again.disabled) return;
+    again.disabled = true;
     checks.replaceChildren(h("div", { class: "card" }, busyLine("Checking everything (bip doctor)...")));
+    let factsError = null;
+    try { await loadFacts(); renderSummary(); }
+    catch (e) { factsError = msg("warn", "Couldn't refresh server overview. Values above are from the previous snapshot."); }
     try {
       const st = await runQuick("doctor");
-      const ok = st.rc === 0;
-      checks.replaceChildren(msg(ok ? "ok" : "warn", ok ? "All good." : "Some things need attention: see \"What to do\" below."), checksView(st.log));
-    } catch (e) { checks.replaceChildren(msg("bad", e.message)); }
+      const result = healthSummary(st);
+      checks.replaceChildren(...[factsError, msg(result.kind, result.text), checksView(st.log)].filter(Boolean));
+    } catch (e) { checks.replaceChildren(...[factsError, msg("bad", e.message)].filter(Boolean)); }
+    finally { again.disabled = false; }
   }
-  show(h("h1", { text: "Your server" }),
-    h("div", { class: "grid" },
-      h("div", { class: "stat" }, h("span", { text: "Apps" }), h("b", { text: apps })),
-      h("div", { class: "stat" }, h("span", { text: "Access" }), h("b", { text: access })),
-      h("div", { class: "stat" }, h("span", { text: "Last backup" }), h("b", { text: ago(FACTS.last_backup) })),
-      h("div", { class: "stat" }, h("span", { text: "Free disk" }), h("b", { text: (FACTS.disk_gb || "?") + " GB" })),
-      h("div", { class: "stat" }, h("span", { text: "Memory" }), h("b", { text: (FACTS.mem_gb || "?") + " GB" })),
-      h("div", { class: "stat" }, h("span", { text: "bip-home" }), h("b", { text: FACTS.version || "?" }))),
-    addr.length ? h("div", { class: "card" }, h("h3", { text: "Addresses" }), h("table", {}, addr)) : null,
-    h("h2", { text: "Health" }), checks, h("div", { class: "actions" }, again),
+  renderSummary();
+  show(h("h1", { text: "Your home server" }),
+    h("p", { class: "muted", text: "Manage your family's apps, devices and backups." }),
+    summary, h("h2", { text: "Health checks" }), checks, h("div", { class: "actions" }, again),
     h("details", { ontoggle: async (ev) => { if (ev.target.open && !svc.textContent) { svc.textContent = "..."; try { svc.textContent = (await runQuick("status")).log; } catch (e) { svc.textContent = e.message; } } } },
       h("summary", { text: "Running services (bip status)" }), svc));
   doCheck();
@@ -687,6 +745,7 @@ async function tabBackups() {
     h("div", { class: "actions" }, h("button", { type: "submit", text: "Use this folder" })));
   dirForm.addEventListener("submit", (ev) => { ev.preventDefault(); longJob("backup_dir", { dir: dir.value.trim() }, {}, "Backup folder", { back: "backups" }); });
   show(h("h1", { text: "Backups" }),
+    archiveCard(FACTS, false),
     h("p", { class: "muted", text: "Every night at 3:30: settings, secrets, and the databases (not the photos themselves: copy the photos folder to another disk too, or back up at a friend's, below)." }),
     h("div", { class: "actions" }, h("button", { class: "primary", type: "button", text: "Back up now", onclick: () => longJob("backup", {}, {}, "Backup", { back: "backups", okText: "Backup saved." }) })),
     h("h2", { text: "Saved backups" }), list,
@@ -826,7 +885,7 @@ function buddySection() {
   loadBuddies();
   wrap.append(
     h("h2", { text: "Back up at a friend's" }),
-    h("p", { class: "muted", text: "Even if your house burns, your photos are safe: an encrypted copy of your photos and backups goes to a friend's Bip box every night, and theirs to yours. No subscription. They can't open your copy, and nobody can delete it through the network." }),
+    h("p", { class: "muted", text: "A friend's Bip box can hold an encrypted copy of your photos and server archives. Check the last copy and verification results below. No subscription. They can't open your copy." }),
     mine,
     h("h2", { text: "Keep a copy for a friend" }), theirs,
     h("details", {}, h("summary", { text: "Make a code for a friend" }), h("div", { class: "card" }, invite)));

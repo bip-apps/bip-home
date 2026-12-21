@@ -18,6 +18,28 @@ doctor_container() { # name label
   esac
 }
 
+# The recorded attempt can be incomplete; an OK marker is not a restore validation.
+doctor_archive() {
+  local last age backup_status now
+  last="$(cat "$BIP_HOME/.last-backup" 2>/dev/null || echo 0)"
+  backup_status="$(cat "$BIP_HOME/.last-backup-status" 2>/dev/null || true)"
+  now="$(date +%s)"
+  if [ "$last" = 0 ]; then d_bad "No server archive yet."; d_fix "bip backup"
+  elif ! [[ "$last" =~ ^[1-9][0-9]{0,10}$ ]] || [ "$last" -gt "$now" ]; then
+    d_bad "The last archive attempt time is invalid."; d_fix "check the server clock and run bip backup"
+  else
+    age=$(( (now - last) / 3600 ))
+    if [ "$backup_status" != ok ]; then
+      d_bad "The last server archive attempt (${age}h ago) did not report OK: ${backup_status:-unknown}."
+      d_fix "bip backup   (and check /var/log/bip-home-backup.log)"
+    elif [ "$age" -ge 48 ]; then
+      d_bad "Last server archive reported OK $((age / 24)) days ago."; d_fix "bip backup   (and check /var/log/bip-home-backup.log)"
+    else
+      d_ok "Last server archive reported OK ${age}h ago in $CONF_BACKUP_DIR (settings/databases, not photo originals or a restore test)."
+    fi
+  fi
+}
+
 cmd_doctor() {
   D_PROBLEMS=0
   step "Computer"
@@ -136,12 +158,7 @@ except Exception: print("")') "
   fi
 
   step "Backups"
-  local last age
-  last="$(cat "$BIP_HOME/.last-backup" 2>/dev/null || echo 0)"
-  age=$(( ($(date +%s) - last) / 3600 ))
-  if [ "$last" = 0 ]; then d_bad "No backup yet."; d_fix "bip backup"
-  elif [ "$age" -gt 48 ]; then d_bad "Last backup is $((age / 24)) days old."; d_fix "bip backup   (and check /var/log/bip-home-backup.log)"
-  else d_ok "Last backup ${age}h ago ($(cat "$BIP_HOME/.last-backup-status" 2>/dev/null)) in $CONF_BACKUP_DIR."; fi
+  doctor_archive
   if [ "${CONF_NO_CRON:-0}" != 1 ]; then
     [ -f /etc/cron.d/bip-home ] && d_ok "Nightly backup is scheduled (3:30)." || { d_bad "Nightly backup isn't scheduled."; d_fix "bip apply"; }
   fi
