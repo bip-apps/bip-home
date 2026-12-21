@@ -515,12 +515,16 @@ function bippicCard(qr, url) {
 // ---------------------------------------------------------------------------------------------
 // Admin page
 // ---------------------------------------------------------------------------------------------
-const TABS = [["status", "Status"], ["invite", "Invite someone"], ["connect", "Connect a device"], ["backups", "Backups"],
+const TABS = [["status", "Status"], ["invite", "Invite", "Invite someone"], ["connect", "Devices", "Connect a device"], ["backups", "Backups"],
   ["updates", "Updates"], ["access", "Access"], ["settings", "Settings"]];
 
 function renderTabs(cur) {
+  const hadFocus = tabsEl.contains(document.activeElement);
   tabsEl.hidden = false;
-  tabsEl.replaceChildren(...TABS.map(([k, t]) => h("a", { href: "#" + k, class: k === cur ? "on" : "", "aria-current": k === cur ? "page" : null, text: t })));
+  const links = TABS.map(([k, t, spoken]) => h("a", { href: "#" + k, class: k === cur ? "on" : "", "aria-current": k === cur ? "page" : null, "aria-label": spoken || t, text: t }));
+  tabsEl.replaceChildren(...links);
+  // Replacing the links must not drop a keyboard user's focus back to the document.
+  if (hadFocus) links.find((link) => link.getAttribute("aria-current") === "page")?.focus({ preventScroll: true });
 }
 
 async function route() {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Align the admin page with Bip component geometry, semantic colors and visible keyboard focus; responsive navigation keeps all seven sections reachable without horizontal scrolling on phones.
+
 - Refresh archive status independently in Backups; show the last completed friend copy, latest attempt and separate integrity result, including missing/stale/failed evidence. Label the existing copy/check jobs as applying to all friends.
 
 - Admin dashboard: distinct configured-app cards, quick family/device actions, archive status with scope, and warnings separate from successful health checks. No new server endpoints or permissions.
