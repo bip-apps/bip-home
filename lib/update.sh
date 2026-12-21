@@ -54,6 +54,14 @@ cmd_update() {
     return 0
   fi
 
+  # A complete archive is a prerequisite even for a self update. A noninteractive
+  # update must never override an incomplete attempt. Re-execution after self update
+  # runs the same guard again using the new code.
+  if ! cmd_backup; then
+    update_record "blocked: archive"
+    die "Update stopped before further server changes: archive failed. Check Backups and run bip doctor."
+  fi
+
   # 0. bip-home itself first (its fixes may matter for the rest); then re-run with the new code.
   #    Safety net: the new scripts are checked before they are used; broken ones go back to the old ones.
   if [ "${s_self%% *}" = new ] && [ -z "${BIP_UPDATED_SELF:-}" ]; then
@@ -63,15 +71,13 @@ cmd_update() {
     if ! self_scripts_ok "$self"; then
       bad "The new bip-home scripts don't pass their check: keeping the current version."
       git -C "$self" reset -q --hard "$self_old"
-      update_record "bip-home went back"
+      update_record "needs attention: bip-home"
+      die "The bip-home update was refused; the previous source was restored. No further components updated."
     else
       install_cli_files "$self"
       BIP_UPDATED_SELF=1 exec "$CONF_BIN_DIR/bip" update ${BIP_YES:+--yes} $( [ "$auto" = 1 ] && echo --auto )
     fi
   fi
-
-  # 1. Backup.
-  cmd_backup || { confirm "The backup had errors. Update anyway?" n || die "Stopped: nothing was updated."; }
 
   local failed="" settings_changed=""
 
@@ -151,8 +157,8 @@ cmd_update() {
     update_record ok
     ok "Everything is up to date and healthy."
   else
-    update_record "went back:$failed"
-    die "Some parts were rolled back:$failed. Your data is safe (backup above). Run: bip doctor"
+    update_record "needs attention:$failed"
+    die "Some parts need attention:$failed. Review health and rollback messages; the archive is not proof of a successful restore. Run: bip doctor"
   fi
 }
 
