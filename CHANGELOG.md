@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a key-free signed-preview preflight tool and tests: independently trusted signer, exact installed package and build, strictly increasing candidate versionCode, actual APK checksum and isolated cache-shaped staging. Device qualification and deployment remain separate.
+
 - Admin Updates: read-only phone/TV cache inventory, including APK-only or invalid metadata; distinguish server software updates from app distribution.
 - Server archives: explicit collection, integrity and publication failures; preserve previous archives on incomplete attempts, serialize archive jobs, and require a completed archive before server updates including self update. Do not claim rollback or restore is guaranteed.
 - Document the Bip Home appliance product charter and staged release qualification.
