@@ -10,6 +10,7 @@ const ctx = vm.createContext({
 vm.runInContext(source.replace(/\nboot\(\);\s*$/, ""), ctx);
 const run = (expression) => vm.runInContext(expression, ctx);
 const now = 1760000000;
+vm.runInContext("Date.now = () => 1760000000000", ctx);
 for (const [last, status, title] of [
   ["0", "", "No archive yet"],
   ["", "", "Archive status unknown"],
@@ -29,3 +30,26 @@ for (const [rc,log,kind] of [
   assert.equal(run("healthSummary(" + JSON.stringify({rc,log}) + ").kind"), kind);
 }
 console.log("13 dashboard state assertions passed");
+
+// Friend-copy state must not equate a timestamp (or a missing warning) with verification.
+for (const [copy, attempt, error, check, ok, kind, copyLabel, checkLabel, note] of [
+  ["0","0","","0","","warn","No completed copy","Not checked yet","restore test"],
+  ["0",String(now-20),"unreachable","0","","bad","No completed copy","Not checked yet","problem"],
+  [String(now-100),String(now-100),"","0","","warn","min ago","Not checked yet","restore test"],
+  [String(now-100),String(now-100),"",String(now-90),"0","bad","min ago","Problem reported","restore test"],
+  [String(now-100),String(now-100),"",String(now-90),"1","neutral","min ago","OK reported","restore test"],
+  [String(now-90),String(now-90),"",String(now-100),"1","warn","min ago","OK reported","newer copy"],
+  [String(now-86400*3),String(now-86400*3),"",String(now-86400*3+10),"1","warn","ago","OK reported","restore test"],
+  [String(now-10),String(now-10),"",String(now+1),"1","warn","min ago","Check status unknown","restore test"],
+  ["bad","0","","0","","warn","Unknown","Not checked yet","restore test"],
+  [String(now-100),String(now-50),"other",String(now-90),"1","bad","min ago","OK reported","problem"],
+  [String(now-100),String(now-100),"",String(now-90),"","warn","min ago","Check result unknown","restore test"],
+  [String(now-100),String(now-50),"",String(now-90),"1","warn","min ago","OK reported","restore test"],
+]) {
+  const result = run("buddyCopySummary(" + [copy,attempt,error,check,ok,now].map(x => JSON.stringify(x)).join(",") + ")");
+  assert.equal(result.kind,kind);
+  assert.ok(result.copyText.includes(copyLabel));
+  assert.ok(result.checkText.includes(checkLabel));
+  assert.ok(result.note.includes(note));
+}
+console.log("48 friend-copy state assertions passed");

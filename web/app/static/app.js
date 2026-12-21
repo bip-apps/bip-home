@@ -740,18 +740,34 @@ function longJob(action, args, secrets, title, opts) {
 
 async function tabBackups() {
   const list = h("div", { class: "card" }, busyLine("Reading the backups..."));
+  const archive = h("div", { "aria-live": "polite" }, busyLine("Refreshing archive status..."));
+  const refreshArchive = h("button", { type: "button", text: "Refresh archive status" });
+  async function readArchive() {
+    refreshArchive.disabled = true;
+    archive.replaceChildren(busyLine("Refreshing archive status..."));
+    try {
+      // Read the current snapshot without changing a different tab's global form data.
+      const r = await api("/api/facts");
+      const facts = Object.fromEntries(Object.entries(r.emits || {}).map(([k, v]) => [k, v[v.length - 1]]));
+      archive.replaceChildren(archiveCard(facts, false), h("p", { class: "hint", text: "Refreshed at " + new Date().toLocaleTimeString() }));
+    } catch (e) {
+      archive.replaceChildren(msg("warn", "Could not refresh archive status. The current result is unknown."));
+    } finally { refreshArchive.disabled = false; }
+  }
+  refreshArchive.addEventListener("click", readArchive);
   const dir = h("input", { type: "text", value: FACTS.backup_dir || "", spellcheck: "false" });
   const dirForm = h("form", {}, field("Folder", dir, "Best: another disk, like /mnt/backup-disk/bip. Allowed under /mnt, /media, /srv, /home, /data, /backup or the bip-home folder."),
     h("div", { class: "actions" }, h("button", { type: "submit", text: "Use this folder" })));
   dirForm.addEventListener("submit", (ev) => { ev.preventDefault(); longJob("backup_dir", { dir: dir.value.trim() }, {}, "Backup folder", { back: "backups" }); });
   show(h("h1", { text: "Backups" }),
-    archiveCard(FACTS, false),
+    archive, h("div", { class: "actions" }, refreshArchive),
     h("p", { class: "muted", text: "Every night at 3:30: settings, secrets, and the databases (not the photos themselves: copy the photos folder to another disk too, or back up at a friend's, below)." }),
-    h("div", { class: "actions" }, h("button", { class: "primary", type: "button", text: "Back up now", onclick: () => longJob("backup", {}, {}, "Backup", { back: "backups", okText: "Backup saved." }) })),
+    h("div", { class: "actions" }, h("button", { class: "primary", type: "button", text: "Back up now", onclick: () => longJob("backup", {}, {}, "Backup", { back: "backups", okText: "Archive job completed. Review the recorded status in Backups." }) })),
     h("h2", { text: "Saved backups" }), list,
     h("h2", { text: "Where backups go" }), h("div", { class: "card" }, dirForm),
     h("p", { class: "hint", text: "Restoring is done on the server, by hand: see docs/restore.md in bip-home." }),
     buddySection());
+  readArchive();
   try {
     const r = await api("/api/backups");
     const rows = (r.emits.backup || []).map((l) => { const [t, s, ...n] = l.split(" "); return h("tr", {}, h("td", { class: "mono", text: n.join(" ") }), h("td", { text: size(s) }), h("td", { text: ago(t) })); });
@@ -763,6 +779,28 @@ async function tabBackups() {
 // Back up at a friend's (docs/buddy.md): an encrypted copy of the photos and backups on a friend's
 // Bip box, and theirs on this one. The friend's box only ever holds data it can't read.
 // ---------------------------------------------------------------------------------------------
+// A status report is evidence of an attempt, not a restore test or a guarantee of all photo originals.
+function buddyCopySummary(lastOk, lastTry, lastError, lastCheck, checkOk, now = Date.now() / 1000) {
+  const timestamp = (raw) => /^\d+$/.test(String(raw ?? "")) && Number.isSafeInteger(Number(raw)) &&
+    Number(raw) > 0 && Number(raw) <= now ? Number(raw) : null;
+  const copy = timestamp(lastOk), attempt = timestamp(lastTry), check = timestamp(lastCheck);
+  const copyText = copy ? ago(copy) : String(lastOk) === "0" ? "No completed copy" : "Unknown";
+  let checkText = "Not checked yet";
+  if (String(lastCheck) !== "0" && !check) checkText = "Check status unknown";
+  else if (check && checkOk === "0") checkText = "Problem reported · " + ago(check);
+  else if (check && checkOk === "1") checkText = "OK reported · " + ago(check);
+  else if (check) checkText = "Check result unknown";
+  const failed = Boolean(lastError) || (checkOk === "0" && check !== null);
+  const pending = !copy || !check || checkOk !== "1" || Boolean(attempt && copy && attempt > copy) ||
+    Boolean(copy && check && check < copy) || Boolean(copy && now - copy >= 2 * 86400) ||
+    Boolean(check && now - check >= 15 * 86400);
+  return { kind: failed ? "bad" : pending ? "warn" : "neutral", copyText, checkText,
+    attemptText: attempt ? ago(attempt) : "Not recorded",
+    note: lastError ? "Latest copy attempt reported a problem." :
+      copy && check && check < copy ? "A newer copy has not been checked yet." :
+      "A reported check is not a full restore test." };
+}
+
 function gbText(bytes) { return (Number(bytes) / 1e9).toFixed(Number(bytes) >= 1e10 ? 0 : 1) + " GB"; }
 
 // The printable recovery kit: only after this page's password is typed again; downloaded, never kept.
@@ -850,22 +888,25 @@ function buddySection() {
       const warns = {};
       for (const l of r.emits.buddy_warn || []) { const i = l.indexOf("|"); (warns[l.slice(0, i)] ||= []).push(l.slice(i + 1)); }
       const cards = (r.emits.buddy_to || []).map((l) => {
-        const [id, label, mode, lastOk, , , sizeB, quotaGb, lastCheck, checkOk] = l.split("|");
+        const [id, label, mode, lastOk, lastTry, lastError, sizeB, quotaGb, lastCheck, checkOk] = l.split("|");
         const w = warns[id] || [];
+        const state = buddyCopySummary(lastOk, lastTry, lastError, lastCheck, checkOk);
         const pct = Number(quotaGb) ? Math.round(Number(sizeB) / (Number(quotaGb) * 1e7)) : 0;
-        return h("div", { class: "card " + (w.length ? "warn" : "ok") },
+        return h("div", { class: "card " + (state.kind === "bad" ? "bad" : w.length || state.kind === "warn" ? "warn" : "") },
           h("div", { class: "row" }, icon(MODE_ICONS[mode] || "shield"), h("b", { text: "At " + label + "'s" }), h("span", { class: "muted small", text: "encrypted" })),
           h("div", { class: "grid" },
-            h("div", { class: "stat" }, h("span", { text: "Last copy" }), h("b", { text: ago(lastOk) })),
+            h("div", { class: "stat" }, h("span", { text: "Last completed copy" }), h("b", { text: state.copyText })),
+            h("div", { class: "stat" }, h("span", { text: "Latest attempt" }), h("b", { text: state.attemptText })),
             h("div", { class: "stat" }, h("span", { text: "Space used" }), h("b", { text: gbText(sizeB) + " of " + quotaGb + " GB (" + pct + "%)" })),
-            h("div", { class: "stat" }, h("span", { text: "Verified" }), h("b", { text: checkOk === "0" ? "problem found" : ago(lastCheck) }))),
+            h("div", { class: "stat" }, h("span", { text: "Last integrity check" }), h("b", { text: state.checkText }))),
+          h("p", { class: "hint", text: state.note }),
           w.map((t) => h("div", { class: "check warn" }, icon("warn"), h("div", { text: t }))),
-          h("div", { class: "actions" },
-            h("button", { type: "button", text: "Copy now", onclick: () => longJob("buddy_backup", {}, {}, "Copy to " + label + "'s", { back: "backups", okText: "Copied." }) }),
-            h("button", { type: "button", text: "Check now", onclick: () => longJob("buddy_check", {}, {}, "Checking the copy at " + label + "'s", { back: "backups", okText: "Your copy is complete and readable." }) })),
           h("details", {}, h("summary", { text: "Recovery kit" }), kitForm(id)));
       });
-      mine.replaceChildren(...cards, h("details", { open: !cards.length }, h("summary", { text: cards.length ? "Back up at another friend's" : "Set it up" }), h("div", { class: "card" }, join)));
+      // The existing jobs operate on every configured destination, not an individual card.
+      mine.replaceChildren(...(cards.length ? [h("div", { class: "actions" },
+        h("button", { type: "button", text: "Copy to all friends now", onclick: () => longJob("buddy_backup", {}, {}, "Copy to all friends", { back: "backups", okText: "Copy job completed. Review each destination's status." }) }),
+        h("button", { type: "button", text: "Check all friend copies", onclick: () => longJob("buddy_check", {}, {}, "Check all friend copies", { back: "backups", okText: "Check job completed. Review each destination's result." }) }))] : []), ...cards, h("details", { open: !cards.length }, h("summary", { text: cards.length ? "Back up at another friend's" : "Set it up" }), h("div", { class: "card" }, join)));
       const hosted = (r.emits.buddy_host || []).map((l) => {
         const [user, label, , used, quotaGb, last, paired, cleanupUntil] = l.split("|");
         const open = Number(cleanupUntil) > Date.now() / 1000;

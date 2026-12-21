@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh archive status independently in Backups; show the last completed friend copy, latest attempt and separate integrity result, including missing/stale/failed evidence. Label the existing copy/check jobs as applying to all friends.
+
 - Admin dashboard: distinct configured-app cards, quick family/device actions, archive status with scope, and warnings separate from successful health checks. No new server endpoints or permissions.
 - A failed or unknown server archive result no longer counts as an OK backup in `bip doctor`. The dashboard distinguishes recorded archive status from a photo copy or restore verification.
 
