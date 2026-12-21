@@ -546,6 +546,7 @@ function archiveSummary(facts, now = Date.now() / 1000) {
   if (raw === "0") return { kind: "warn", title: "No archive yet", detail: "Create a server archive in Backups." };
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(t) || t <= 0 || t > now)
     return { kind: "warn", title: "Archive status unknown", detail: "The last-attempt time is missing or invalid." };
+  if (status === "running") return { kind: "warn", title: "Archive result pending", detail: "Attempt started " + ago(t) + ". It may be in progress or interrupted." };
   if (status.startsWith("failed parts:"))
     return { kind: "bad", title: "Archive incomplete", detail: "Last attempt reported " + status + " · " + ago(t) + "." };
   if (status !== "ok")
@@ -937,13 +938,69 @@ function buddySection() {
   return wrap;
 }
 
+// Local cache inventory is not a list of installed devices and does not authenticate APKs.
+const APP_CACHE_PRODUCTS = [
+  ["bippic-phone", "BipPic · phone", "bippic"],
+  ["bippic-tv", "BipPic · TV", "bippic"],
+  ["bipplay-phone", "BipPlay · phone", "bipplay"],
+  ["bipplay-tv", "BipPlay · TV", "bipplay"],
+];
+function appCacheSummary(apps, rows) {
+  const allowed = new Set(APP_CACHE_PRODUCTS.map(([key]) => key));
+  const map = new Map();
+  for (const raw of rows || []) {
+    try {
+      const item = JSON.parse(raw);
+      if (!item || !allowed.has(item.key)) continue;
+      // Two reports for one destination are ambiguous.
+      map.set(item.key, map.has(item.key) ? { state: "unknown" } : item);
+    } catch (_) { /* Missing or malformed evidence stays unknown. */ }
+  }
+  const labels = {
+    missing: ["warn", "No cached update", "Neither APK nor version metadata was found."],
+    apk_only: ["warn", "APK without version metadata", "The app may not be offered an update until metadata is supplied."],
+    metadata_only: ["warn", "Metadata without APK", "No installable file was found."],
+    invalid: ["warn", "Cache needs attention", "A file or its version metadata could not be read or validated."],
+    unknown: ["warn", "Cache status unknown", "The server did not report usable cache evidence."],
+    not_reported: ["neutral", "Not reported", "No BipPic TV cache inventory is implemented here."],
+  };
+  return APP_CACHE_PRODUCTS.filter(([, , app]) => has(apps, app)).map(([key, label]) => {
+    const item = map.get(key);
+    if (key === "bippic-tv") return { key, label, kind: "neutral", title: labels.not_reported[1], detail: labels.not_reported[2] };
+    if (item?.state === "cached" && typeof item.version === "string" && /^[A-Za-z0-9][A-Za-z0-9._+\-]{0,79}$/.test(item.version) &&
+        Number.isSafeInteger(item.build) && item.build > 0 && Number.isSafeInteger(item.sizeBytes) && item.sizeBytes > 0) {
+      return { key, label, kind: "neutral", title: "APK and metadata present", detail: item.version + " · build " + item.build + " · " + size(item.sizeBytes) };
+    }
+    const [kind, title, detail] = Object.hasOwn(labels, item?.state) && item.state !== "not_reported" ? labels[item.state] : labels.unknown;
+    return { key, label, kind, title, detail };
+  });
+}
+
 function tabUpdates() {
   const out = h("div");
-  const check = h("button", { type: "button", text: "Check for updates" });
+  const cache = h("div", { "aria-live": "polite" });
+  const refreshCache = h("button", { type: "button", text: "Refresh app cache status" });
+  async function readCache() {
+    refreshCache.disabled = true;
+    cache.replaceChildren(busyLine("Reading local app caches..."));
+    try {
+      const r = await api("/api/facts");
+      const apps = one(r.emits || {}, "apps");
+      const rows = appCacheSummary(apps, r.emits?.app_cache || []);
+      cache.replaceChildren(...(rows.length ? rows.map((row) => h("section", { class: "card " + (row.kind === "warn" ? "warn" : "") },
+        h("div", { class: "row" }, icon(row.key.startsWith("bippic") ? "photo" : "play"), h("b", { text: row.label })),
+        h("p", { text: row.title }), h("p", { class: "hint", text: row.detail }))) : [msg("warn", "No configured app cache was reported.")]));
+    } catch (_) {
+      cache.replaceChildren(msg("warn", "Could not read app caches. Their status is unknown."));
+    } finally { refreshCache.disabled = false; }
+  }
+  refreshCache.addEventListener("click", readCache);
+  const check = h("button", { type: "button", text: "Check server updates" });
   check.addEventListener("click", async () => {
     out.replaceChildren(h("div", { class: "card" }, busyLine("Asking GitHub...")));
     try {
       const st = await runQuick("update_check");
+      if (st.rc !== 0) { out.replaceChildren(msg("warn", "The server update check did not finish successfully. Review the server logs.")); return; }
       const lines = st.log.split("\n").filter((l) => /^\s{2}\S.*:\s/.test(l) && !/Dry run|Plan:/.test(l));
       out.replaceChildren(h("div", { class: "card" }, h("table", {}, lines.map((l) => {
         const i = l.indexOf(":"); const v = l.slice(i + 1).trim();
@@ -951,10 +1008,10 @@ function tabUpdates() {
       }))));
     } catch (e) { out.replaceChildren(msg("bad", e.message)); }
   });
-  const go = h("button", { class: "primary", type: "button", text: "Update now" });
+  const go = h("button", { class: "primary", type: "button", text: "Update server now" });
   go.addEventListener("click", () => {
-    if (!confirm("Update now? It makes a backup first, and puts back the previous version of anything that doesn't start. It takes 5-20 minutes; the apps may be unavailable for a few minutes.")) return;
-    longJob("update", {}, {}, "Updating", { back: "updates", okText: "Everything is up to date.", failText: "Some parts went back to the previous version." });
+    if (!confirm("Update the server now? A completed archive is required before changing server software. Health checks and rollback will be attempted if needed, but recovery can require a restore. The apps may be unavailable for a few minutes.")) return;
+    longJob("update", {}, {}, "Updating server", { back: "updates", okText: "Server update job completed. Review its results.", failText: "Server update needs attention. Review the results." });
   });
   // Automatic updates (on by default): Sundays at 4:00, after the backup, with the same safety steps.
   const autoOn = (FACTS.auto_update || "weekly") === "weekly";
@@ -966,7 +1023,8 @@ function tabUpdates() {
   toggle.addEventListener("click", async () => {
     toggle.disabled = true;
     try {
-      await runQuick("auto_updates", { on: autoOn ? "off" : "on" });
+      const result = await runQuick("auto_updates", { on: autoOn ? "off" : "on" });
+      if (result.rc !== 0) throw new Error("Could not change the automatic update schedule.");
       await loadFacts().catch(() => {});
       tabUpdates();
     } catch (e) { toggle.disabled = false; out.replaceChildren(msg("bad", e.message)); }
@@ -974,17 +1032,22 @@ function tabUpdates() {
   const autoCard = h("div", { class: "card" },
     h("p", {}, h("b", { text: autoOn ? "Automatic updates: on" : "Automatic updates: off" })),
     h("p", { class: "hint", text: autoOn
-      ? "Every Sunday at 4:00, after the night's backup. Anything that doesn't come back healthy goes back to the previous version by itself."
-      : "Nothing updates by itself. Use “Update now” below when you want." }),
+      ? "The server checks for updates Sunday at 4:00. A failed archive stops further component updates; rollback is attempted where supported."
+      : "Automatic server updates are off. You can update the server manually below." }),
     h("p", { class: "hint", text: lastLine }),
     h("div", { class: "actions" }, toggle));
-  show(h("h1", { text: "Updates" }), autoCard,
+  show(h("h1", { text: "Updates" }),
+    h("h2", { text: "Phone and TV app cache" }),
+    h("p", { class: "muted", text: "These are files cached on this server, not installed device versions, verified signatures, or an available newer release." }),
+    cache, h("div", { class: "actions" }, refreshCache),
+    h("h2", { text: "Server software" }), autoCard,
     h("div", { class: "card" }, h("ol", { class: "steps" },
-      h("li", { text: "A backup first (with the photo database)." }),
+      h("li", { text: "A completed server archive first (settings and databases, not photo originals)." }),
       h("li", { text: "bip-home itself, then Immich (same major version only), BipPic, BipPlay." }),
-      h("li", { text: "Each one is checked; if it doesn't come back healthy, it goes back to the previous version." })),
+      h("li", { text: "Health checks and rollback where supported. A restore may still be necessary." })),
       h("p", { class: "hint", text: "This page may sign you out while it updates itself: sign in again, the progress is still there." })),
     h("div", { class: "actions" }, check, go), out);
+  readCache();
 }
 
 function tabAccess() {

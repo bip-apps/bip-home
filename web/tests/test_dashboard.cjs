@@ -53,3 +53,25 @@ for (const [copy, attempt, error, check, ok, kind, copyLabel, checkLabel, note] 
   assert.ok(result.note.includes(note));
 }
 console.log("48 friend-copy state assertions passed");
+
+// Cache inventory is not a device installation or signature assertion.
+const cacheRows = [
+  {key:"bippic-phone",state:"apk_only"},
+  {key:"bipplay-phone",state:"cached",version:"0.26.0",build:251,sizeBytes:1240000},
+  {key:"bipplay-tv",state:"invalid"},
+].map(JSON.stringify);
+const result = JSON.parse(run("JSON.stringify(appCacheSummary('bippic bipplay'," + JSON.stringify(cacheRows) + "))"));
+assert.equal(result.length,4);
+assert.equal(result[0].title,"APK without version metadata");
+assert.equal(result[1].title,"Not reported");
+assert.equal(result[2].title,"APK and metadata present");
+assert.equal(result[2].kind,"neutral");
+assert.equal(result[3].title,"Cache needs attention");
+assert.equal(run("appCacheSummary('bippic',[])[0].title"),"Cache status unknown");
+assert.equal(run("appCacheSummary('bipplay',[]).length"),2);
+const broken = [{key:"bipplay-phone",state:"cached",version:"0.26.0",build:0,sizeBytes:1}].map(JSON.stringify);
+assert.equal(run("appCacheSummary('bipplay',"+JSON.stringify(broken)+")[0].title"),"Cache status unknown");
+const duplicate = [cacheRows[1],cacheRows[1]];
+assert.equal(run("appCacheSummary('bipplay',"+JSON.stringify(duplicate)+")[0].title"),"Cache status unknown");
+assert.equal(run("archiveSummary({last_backup:String("+now+"-60),last_backup_status:'running'},"+now+").title"),"Archive result pending");
+console.log("10 cache inventory and pending archive assertions passed");

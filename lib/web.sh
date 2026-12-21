@@ -200,6 +200,71 @@ web_refresh() {
   web_container_up || warn "The admin page didn't restart: bip web"
 }
 
+# Inspect fixed APK cache locations, never fetch or install anything. BipPlay uses a Docker
+# named volume, so inspect inside the running service (not a speculative host directory).
+# This is co-presence/metadata evidence only: no signing or version comparison with a device.
+web_apk_cache() {
+  local key="$1" result
+  local -a command_line
+  case "$key" in
+    bippic-phone)
+      command_line=(timeout 5s python3 - "$key" "$CONF_DATA_DIR" bippic/app/BipPic.apk bippic/app/version.json versionName versionCode) ;;
+    bipplay-phone|bipplay-tv)
+      local device="${key#bipplay-}"
+      command_line=(timeout 5s docker exec -i "$(cname bipplay)" python - "$key" /data "updates/$device.apk" "updates/$device.json" version build) ;;
+    *) return 1 ;;
+  esac
+  if result="$("${command_line[@]}" 2>/dev/null <<'PY'
+import json, os, re, stat, sys
+from pathlib import Path
+key, root, apk_rel, meta_rel, version_key, build_key = sys.argv[1:]
+result = {"key": key, "state": "unknown"}
+try:
+    base = Path(root).resolve()
+    apk, meta = (base / apk_rel), (base / meta_rel)
+    def info(path):
+        # An application-controlled link must not make the host helper read outside data.
+        path.parent.resolve().relative_to(base)
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            return None
+        if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+            raise ValueError("not a non-empty regular file")
+        return st
+    a, m = info(apk), info(meta)
+    if a is None or m is None:
+        result["state"] = "missing" if a is None and m is None else "apk_only" if m is None else "metadata_only"
+    else:
+        fd = os.open(meta, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as f:
+            now = os.fstat(f.fileno())
+            if not stat.S_ISREG(now.st_mode) or now.st_size > 4096:
+                raise ValueError("invalid metadata file")
+            raw = f.read(4097)
+        if len(raw) > 4096:
+            raise ValueError("metadata too big")
+        data = json.loads(raw)
+        version, build = data[version_key], data[build_key]
+        if not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+\-]{0,79}", version):
+            raise ValueError("invalid version")
+        if isinstance(build, str) and re.fullmatch(r"[1-9][0-9]{0,15}", build):
+            build = int(build)
+        if type(build) is not int or not 0 < build <= 9007199254740991:
+            raise ValueError("invalid build")
+        result.update(state="cached", version=version, build=build, sizeBytes=a.st_size)
+except (KeyError, TypeError, ValueError, OSError):
+    result["state"] = "invalid"
+print(json.dumps(result, separators=(",", ":")))
+PY
+)"; then
+    emit app_cache "$result"
+  else
+    emit app_cache "{\"key\":\"$key\",\"state\":\"unknown\"}"
+  fi
+  return 0
+}
+
 # What the page shows (machine-readable; read by the helper's "facts" action).
 web_facts() {
   # shellcheck disable=SC2034  # read by emit()
@@ -221,6 +286,11 @@ web_facts() {
   emit last_update "$(cat "$BIP_HOME/.last-update" 2>/dev/null || echo 0)"
   emit last_update_status "$(cat "$BIP_HOME/.last-update-status" 2>/dev/null || true)"
   [ "$done" = 1 ] || return 0
+  if has_app bippic; then web_apk_cache bippic-phone; fi
+  if has_app bipplay; then
+    web_apk_cache bipplay-phone
+    web_apk_cache bipplay-tv
+  fi
   emit passkey_mode "$(passkey_mode)"
   # 1 = "Photos and videos" invites (one QR code) can be made: both apps, BipPic's family on.
   if circle_ready; then emit circle 1; else emit circle 0; fi

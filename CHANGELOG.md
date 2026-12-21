@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Admin Updates: read-only phone/TV cache inventory, including APK-only or invalid metadata; distinguish server software updates from app distribution.
+- Server archives: explicit collection, integrity and publication failures; preserve previous archives on incomplete attempts, serialize archive jobs, and require a completed archive before server updates including self update. Do not claim rollback or restore is guaranteed.
+- Document the Bip Home appliance product charter and staged release qualification.
+
 - Align the admin page with Bip component geometry, semantic colors and visible keyboard focus; responsive navigation keeps all seven sections reachable without horizontal scrolling on phones.
 
 - Refresh archive status independently in Backups; show the last completed friend copy, latest attempt and separate integrity result, including missing/stale/failed evidence. Label the existing copy/check jobs as applying to all friends.

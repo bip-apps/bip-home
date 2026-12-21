@@ -193,17 +193,18 @@ admin page (Updates) shows when the last one ran and how it went, and turns it o
 `bip config auto-updates off` (`on` to turn it back). By hand, any time: `bip update` (see what it would do first
 with `bip update --dry-run`):
 
-1. makes a **backup** (with an Immich database dump);
+1. makes a **server archive** (with an Immich database dump when BipPic is installed); if the attempt is incomplete, the update stops before changing further components;
 2. updates bip-home itself (its new scripts are checked first; broken ones are never run);
 3. **Immich**: newer **v3.x** images (a new major version is never installed automatically); if Immich doesn't
-   come back healthy, it returns to the version that was running;
+   come back healthy, it attempts to return to the previous version;
 4. **BipPic server**, then **BipPlay server**: the running image is kept as `previous`, the new code is built and
-   started, and it must answer its health check **and** a real page without logging a crash; otherwise it goes
-   **back to the previous version** automatically;
+   started, and it must answer its health check **and** a real page without logging a crash; otherwise it attempts to return to the previous version and reports failed health checks;
 5. Pocket ID, Caddy and cloudflared follow the versions pinned by bip-home.
 
 Settings a new bip-home version adds (for example the circle-invite link between BipPic and BipPlay) are written
 before step 3, and the servers whose settings changed are restarted and health-checked. Existing secrets are kept.
+
+The Updates page separately reports local phone/TV APK cache evidence; this is not a list of installed device versions or a signed release check. See [the product charter](docs/bip-home-product-charter.md) for the proposed appliance and release architecture.
 
 The YouTube engine inside BipPlay updates itself every day; you don't need `bip update` for that.
 
@@ -211,7 +212,7 @@ The YouTube engine inside BipPlay updates itself every day; you don't need `bip 
 
 Every night at 3:30 (and with `bip backup`), one file `bip-home-<date>.tar.gz` (the 14 newest are kept) with:
 settings and secrets, BipPlay's data (profiles, history, family; not the re-downloadable caches), the Immich
-database, BipPic's database, and Pocket ID's data (accounts and passkeys).
+database, BipPic's database, and Pocket ID's data (accounts and passkeys). Incomplete attempts are not published as successful archives and do not prune earlier archives. A readable archive is not proof of a successful restore; test recovery on a separate server and retain a separate photo-original copy.
 
 - **Put backups on another disk**: `bip config backup-dir /mnt/backup-disk/bip`. The default
   (`/opt/bip-home/backups`) is on the same disk as the server.
