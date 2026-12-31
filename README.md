@@ -12,6 +12,14 @@ questions, installs everything, and ends with a QR code to scan with your phone.
 > first, run it at your own risk, and keep your own backups.
 > [Legal notice](LEGAL.md) · [Privacy](#privacy) · [Security](SECURITY.md) · [License (MIT)](LICENSE)
 
+## Bip OS and Bip Home Box (development)
+
+Bip OS is the proposed appliance-oriented Linux image for a dedicated
+Bip Home Box. A unique per-unit ownership claim core is under development.
+See the [Bip OS architecture, enrollment and release gates](docs/bip-os.md).
+No bootable Bip OS image or zero-touch setup is released yet. Use the
+existing software-installation paths below for supported Linux computers.
+
 ## Phone-led setup (development preview)
 
 The new, locally authorized installer supports both a [graphical Linux

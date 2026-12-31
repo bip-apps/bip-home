@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "product": "Bip OS",
+  "stage": "development-profile-only",
+  "base": {
+    "distribution": "Ubuntu Server",
+    "release": "24.04 LTS",
+    "architectures": {
+      "amd64": "first image target: mini-PC / x86-64 VM",
+      "arm64": "separate hardware-specific image target: Raspberry Pi"
+    },
+    "base_image_digest": null
+  },
+  "minimum": {
+    "ram_gib": 4,
+    "system_free_gib_before_install": 40,
+    "recommended_ram_gib": 8,
+    "media_storage": "separate from system capacity; preserve user data"
+  },
+  "network": {
+    "initial": "Ethernet DHCP; same local network as phone",
+    "discovery_service": "_bip-box._tcp",
+    "default_public_ingress": false,
+    "optional_remote": ["Tailscale", "user domain"]
+  },
+  "security": {
+    "shared_default_password": false,
+    "ssh_password_login": false,
+    "remote_root_login": false,
+    "moving_branch_bootstrap": false,
+    "personalization": "one unique certificate and private ownership label per unit",
+    "provisioning": "claim core prototype; no system-install privileges exposed",
+    "update_policy": "signed base packages and independently verified Bip release manifest; staged rollback",
+    "signed_image_required": true
+  },
+  "release_blockers": [
+    "pin and verify original base image checksum and signature",
+    "build a bootable x86-64 VM image with signed pinned payload",
+    "integrate private-LAN discovery and authenticated phone claim",
+    "connect owner authorization to the fixed local setup helper",
+    "verify first boot, recovery, upgrades and data isolation",
+    "verify hardware and ARM64 separately"
+  ]
+}
