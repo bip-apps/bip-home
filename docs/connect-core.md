@@ -10,8 +10,12 @@ Bip Connect app. Public builds ship without personal server addresses.
 - Local-first validated HTTPS service origins: LAN, Tailscale, optional
   domain. No credential, invitation, email or raw helper output in the catalog.
 - Bip Home dashboard actions and connection screen prioritize Wi-Fi.
-- bip connect discovery-plan previews a local-link DNS-SD record. This is
-  not deployed advertising, client discovery or an authorization mechanism.
+- bip connect discovery-plan previews a local-link DNS-SD record. An optional,
+  foreground discovery-run pilot advertises only on the configured IPv4 LAN
+  interface after verifying the local TLS certificate and service health.
+  Requires zeroconf in a development Python environment. Ctrl-C withdraws it.
+  Nothing starts automatically or uses mDNS as authorization. The stable ID,
+  service lifecycle and trusted reconnect protocol still need integration.
 - Configured routes are explicitly not described as healthy/reachable.
 
 The admin interface is currently LAN-only HTTP, as in the existing release.

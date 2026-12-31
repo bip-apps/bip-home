@@ -30,6 +30,7 @@ bip-home $BIP_VERSION - your BipPlay / BipPic home server
   bip info                     addresses, and how to connect phones and TVs
   bip connect catalog          local-first connection catalog (read-only JSON)
   bip connect discovery-plan   local DNS-SD record preview (not published)
+  bip connect discovery-run [LABEL]  optional foreground LAN pilot; Ctrl-C to stop
   bip pair [lan|tailscale|domain]   QR code + 8-letter code to connect your own phone/TV to BipPlay
   bip invite [circle|bipplay|bippic] [--adult NAME | --kid NAME --age N] [--mode lan|tailscale|domain]
                                QR code for a new person in your circle (their own profile/account);
@@ -349,7 +350,10 @@ case "$cmd" in
         case "${1:-catalog}" in
           catalog|discovery-plan)
             web_facts | python3 "$BIP_APP_DIR/web/app/connect_cli.py" "${1:-catalog}" ;;
-          *) die "Usage: bip connect [catalog|discovery-plan]" ;;
+
+          discovery-run)
+            "$BIP_APP_DIR/bin/bip" connect catalog | "${BIP_CONNECT_PYTHON:-python3}" "$BIP_APP_DIR/web/app/connect_publish.py" --cert "$BIP_HOME/certs/lan.crt" --label "${2:-Bip Home}" ;;
+          *) die "Usage: bip connect [catalog|discovery-plan|discovery-run LABEL]" ;;
         esac ;;
 
       pair) require_installed; cmd_pair "$@" ;;

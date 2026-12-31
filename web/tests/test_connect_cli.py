@@ -40,3 +40,30 @@ class DiscoveryPlanTests(unittest.TestCase):
                 "done": ["1"], "apps": ["bipplay bippic"], "access": [access],
                 "address": addresses,
             }))["publishable"])
+
+
+class PublisherPlanTests(unittest.TestCase):
+    def test_only_local_origins_and_safe_display_label(self):
+        from connect_publish import service_spec
+        plan = connect_plan({
+            "done": ["1"], "apps": ["bipplay"], "access": ["lan tailscale"],
+            "address": ["bipplay lan https://192.168.1.2:7443",
+                        "bipplay tailscale https://home.tail123.ts.net:8474"],
+        })
+        host, origins, record = service_spec(plan, "Bip Home")
+        self.assertEqual(host, "192.168.1.2")
+        self.assertEqual(origins, ["https://192.168.1.2:7443"])
+        self.assertEqual(record["txt"], {"v": "1", "bipplay_port": "7443"})
+        with self.assertRaises(ValueError):
+            service_spec(plan, "Bip Home\nsecret")
+
+    def test_no_publish_when_health_fails(self):
+        from unittest.mock import patch
+        from connect_publish import run
+        plan = connect_plan({
+            "done": ["1"], "apps": ["bipplay"], "access": ["lan"],
+            "address": ["bipplay lan https://192.168.1.2:7443"],
+        })
+        with patch("connect_publish.healthy", return_value=False):
+            with self.assertRaisesRegex(ValueError, "Nothing was announced"):
+                run(plan, "Bip Home", "/not-a-real-cert")
