@@ -10,6 +10,7 @@
 # Then you finish in your browser (a link and a QR code are printed), or in the terminal:
 #   bash install.sh --web    finish in the browser (the default when there's no terminal to answer)
 #   bash install.sh --local-web  finish in a browser on this PC, or through an existing SSH tunnel
+#   bash install.sh --phone-code  show local SSH identity QR (read-only; no installation)
 #   bash install.sh --cli    answer the four questions here instead
 #   bash install.sh --web --unattended   no questions here at all; starts the page without printing a link
 #                            (sign in later with: sudo bip web)
@@ -30,12 +31,13 @@ warn() { printf '  [!] %s\n' "$*" >&2; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 FINISH=""   # web | cli
-UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0
+UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0 PHONE_CODE=0
 for a in "$@"; do
   case "$a" in
     --yes|-y) export BIP_YES=1 ;;
     --web) FINISH=web ;;
     --local-web) FINISH=web; LOCAL_WEB=1 ;;
+    --phone-code) PHONE_CODE=1 ;;
     --cli) FINISH=cli ;;
     --unattended) UNATTENDED=1; FINISH=web ;;
     --box) BOX=1; UNATTENDED=1; FINISH=web ;;
@@ -67,6 +69,53 @@ case "$OS_ID $OS_LIKE" in
   *) warn "$OS_NAME is not Ubuntu or Debian: bip-home is tested on those. It may work if Docker, git,"
      warn "curl, openssl and python3 are already installed; otherwise install them yourself first." ;;
 esac
+
+# Phone provisioning pilot: print a public SSH identity from the console the owner
+# already trusts. No passwords, no sudo, no host key changes, no network probes.
+if [ "$PHONE_CODE" = 1 ]; then
+  command -v python3 >/dev/null || die "Python 3 is needed to prepare a phone code."
+  command -v ssh-keygen >/dev/null || die "SSH is not available. Enable SSH on this computer first."
+  command -v ip >/dev/null || die "No network address tool; use your computer's network settings."
+  key=/etc/ssh/ssh_host_ecdsa_key.pub
+  [ -r "$key" ] || die "No readable ECDSA SSH server public key. Enable SSH with your system's administrator first."
+  fp="$(ssh-keygen -lf "$key" -E sha256 | awk '$1==256 && $NF=="(ECDSA)" {print $2}')"
+  [ -n "$fp" ] || die "A standard 256-bit ECDSA SSH host key is required for this phone pilot."
+  code="$(python3 - "${BIP_PHONE_HOST:-}" "${BIP_PHONE_PORT:-22}" "$fp" <<'PYPHONE'
+import ipaddress, json, re, subprocess, sys
+host, port, fingerprint = sys.argv[1:]
+def allowed(a):
+    return any(a in ipaddress.ip_network(n) for n in
+               ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
+try:
+    addresses = [a["local"] for i in json.loads(subprocess.check_output(["ip","-j","-4","addr","show"], text=True))
+                 for a in i.get("addr_info", []) if a.get("family") == "inet" and allowed(ipaddress.IPv4Address(a["local"]))]
+    if not host:
+        try:
+            route = json.loads(subprocess.check_output(["ip","-j","-4","route","get","1.1.1.1"], text=True,
+                                                       stderr=subprocess.DEVNULL))[0]
+            preferred = route.get("prefsrc", "")
+        except Exception:
+            preferred = ""
+        host = preferred if preferred in addresses else (addresses[0] if len(addresses) == 1 else "")
+    if host not in addresses or not allowed(ipaddress.IPv4Address(host)):
+        sys.exit("Choose this computer's local Wi-Fi or Tailscale address with BIP_PHONE_HOST. No public address allowed.")
+    if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+        sys.exit("Choose the actual SSH port (1–65535).")
+    if not re.fullmatch(r"SHA256:[A-Za-z0-9+/]{43}", fingerprint):
+        sys.exit("Unexpected SSH key fingerprint.")
+    print(f"biphome-ssh:v1:{host}:{int(port)}:{fingerprint}")
+except (ValueError, OSError, subprocess.SubprocessError, KeyError, IndexError):
+    sys.exit("Could not determine the local SSH public identity.")
+PYPHONE
+)" || die "Phone setup code was not created."
+  say "Bip Home: connect your phone to this computer (read-only pilot)"
+  say "Use the QR code inside BipPlay or BipPic > Set up a new Bip Home."
+  say "Scan only from a computer you own and trust. This is a public identity, not a password."
+  if command -v qrencode >/dev/null; then printf '%s' "$code" | qrencode -t ANSIUTF8 -m 2 || true; fi
+  say "$code"
+  say "SSH must already be enabled and accessible. Enter your existing non-root account on the phone only after verifying this identity."
+  exit 0
+fi
 
 # Read-only compatibility check: no sudo, packages, directories or service changes.
 if [ "$CHECK_ONLY" = 1 ]; then
