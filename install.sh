@@ -33,7 +33,7 @@ warn() { printf '  [!] %s\n' "$*" >&2; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 FINISH=""   # web | cli
-UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0 PHONE_CODE=0 PHONE_PREPARE=0 PHONE_RESUME=0
+UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0 PHONE_CODE=0 PHONE_PREPARE=0 PHONE_RESUME=0 DESKTOP_PREPARE=0
 for a in "$@"; do
   case "$a" in
     --yes|-y) export BIP_YES=1 ;;
@@ -42,6 +42,7 @@ for a in "$@"; do
     --phone-code) PHONE_CODE=1 ;;
     --phone-prepare) PHONE_PREPARE=1 ;;
     --phone-resume) PHONE_RESUME=1 ;;
+    --desktop-prepare) DESKTOP_PREPARE=1 ;;
     --cli) FINISH=cli ;;
     --unattended) UNATTENDED=1; FINISH=web ;;
     --box) BOX=1; UNATTENDED=1; FINISH=web ;;
@@ -146,6 +147,23 @@ PYPHONE
   fi
 fi
 
+# Desktop installer: root authorization is provided by a fixed, packaged Polkit helper.
+# No SSH server, password authentication or new public listener is necessary.
+if [ "$DESKTOP_PREPARE" = 1 ]; then
+  [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || die "Open the Bip Home graphical installer and approve preparation."
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  [ "$BIP_HOME" = /opt/bip-home ] && [ -f "$here/lib/phone-prepare.sh" ] && [ -f "$here/bin/bip" ] && [ -d "$here/web/app" ] || die "Use the verified local package."
+  for name in ${!BIP_@}; do
+    case "$name" in BIP_HOME|BIP_REPO|BIP_INSTALL_URL) ;;
+      *) die "Remove custom Bip settings before desktop preparation: $name." ;;
+    esac
+  done
+  . "$here/lib/phone-prepare.sh"
+  phone_prepare_guard /opt/bip-home /usr/local/bin/bip /etc/systemd/system/bip-home-web.service
+  export BIP_NO_PACKAGES=1
+  FINISH=web; LOCAL_WEB=1
+fi
+
 # Read-only compatibility check: no sudo, packages, directories or service changes.
 if [ "$CHECK_ONLY" = 1 ]; then
   command -v python3 >/dev/null || die "Python 3 is needed for the compatibility check."
@@ -205,7 +223,7 @@ fi
 
 # --- 3. Resources ---------------------------------------------------------------------------
 mem=$(awk '/MemTotal/ {printf "%d", ($2/1024/1024)+0.5}' /proc/meminfo)
-if [ "$PHONE_PREPARE" = 1 ]; then
+if [ "$PHONE_PREPARE" = 1 ] || [ "$DESKTOP_PREPARE" = 1 ]; then
   mkdir -m 755 "$BIP_HOME" || die "Installation path appeared during preparation. Stop and inspect it."
 else
   mkdir -p "$BIP_HOME"
@@ -295,6 +313,10 @@ fi
 if [ "$PHONE_PREPARE" = 1 ]; then
   (umask 077; touch "$BIP_HOME/.phone-prepared")
   exec "$BIP_HOME/app/bin/bip" web --first-run --local-only --phone-setup
+fi
+if [ "$DESKTOP_PREPARE" = 1 ]; then
+  (umask 077; touch "$BIP_HOME/.phone-prepared")
+  exec "$BIP_HOME/app/bin/bip" web --first-run --local-only --desktop-setup
 fi
 if [ "$LOCAL_WEB" = 1 ]; then
   exec "$BIP_HOME/app/bin/bip" web --first-run --local-only

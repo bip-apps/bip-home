@@ -16,6 +16,7 @@ if (phone_prepare_guard "$tmp/link") >/dev/null 2>&1; then echo 'existing dangli
 # Test actual web_up migration logic but replace all service operations with no-ops.
 web_prepare_dirs() { mkdir -p "$(web_dir)/data"; }
 web_runner_up() { :; }
+web_local_engine_safe() { :; }
 web_container_up() { :; }
 web_store_token() { local ttl="$1" token; token="$(cat)"; printf '%s %s' "$ttl" "${#token}" >"$tmp/token-facts"; }
 show_qr() { :; }

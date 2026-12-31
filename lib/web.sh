@@ -255,8 +255,17 @@ web_facts() {
   return 0
 }
 
+# The new local wizard relies on Docker's loopback publication boundary.
+web_local_engine_safe() {
+  local engine
+  [ -z "${DOCKER_HOST:-}" ] && [ -z "${DOCKER_CONTEXT:-}" ] && [ -z "${DOCKER_CONFIG:-}" ] || die "Clear Docker connection overrides."
+  [ "$(docker context show)" = default ] && [ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock ] || die "Choose the local Docker daemon."
+  engine="$(docker version --format '{{.Server.Version}}')" || die "Cannot verify Docker Engine."
+  [[ "$engine" =~ ^([0-9]+)\. ]] && ((10#${BASH_REMATCH[1]} >= 28)) || die "Docker Engine 28+ is required for the local-only wizard."
+}
+
 cmd_web() {
-  local reset=0 first=0 link=1 local_only=0 trusted_lan=0 phone_setup=0
+  local reset=0 first=0 link=1 local_only=0 trusted_lan=0 phone_setup=0 desktop_setup=0
   while [ $# -gt 0 ]; do
     case "$1" in
       facts) web_facts; return 0 ;;
@@ -266,6 +275,7 @@ cmd_web() {
       --trusted-lan) trusted_lan=1 ;;
       --first-run) first=1 ;;
       --phone-setup) phone_setup=1 ;;
+      --desktop-setup) desktop_setup=1 ;;
       --no-link) link=0 ;;     # start the page without making a sign-in link (unattended installs)
       -h|--help|help)
         say "Usage: bip web                     the admin page's address and a new one-time sign-in link"
@@ -280,12 +290,18 @@ cmd_web() {
   done
   [ "$(id -u)" = 0 ] || [ "${BIP_ALLOW_USER:-0}" = 1 ] || die "Run it with sudo: sudo bip web"
   [ "$local_only" = 0 ] || [ "$trusted_lan" = 0 ] || die "Choose --local-only or --trusted-lan, not both."
+  if [ "$desktop_setup" = 1 ]; then
+    [ "$local_only" = 1 ] && [ "$first" = 1 ] && [ "$link" = 1 ] && [ "$reset" = 0 ] && [ "$phone_setup" = 0 ] || die "Desktop preparation requires fresh local-only setup."
+    [ -f "$BIP_HOME/.phone-prepared" ] && [ ! -e "$BIP_HOME/.setup-done" ] || die "No incomplete graphical setup."
+    [ "${CONF_WEB_PORT:-8090}" = 8090 ] || die "Desktop wizard needs the standard local-only port."
+  fi
   if [ "$phone_setup" = 1 ]; then
     [ "$local_only" = 1 ] && [ "$first" = 1 ] && [ "$link" = 1 ] && [ "$reset" = 0 ] || die "Phone preparation requires fresh local-only setup."
     [ -f "$BIP_HOME/.phone-prepared" ] && [ ! -e "$BIP_HOME/.setup-done" ] || die "No incomplete phone-authorized setup."
     [[ "${BIP_PHONE_IDENTITY:-}" =~ ^biphome-ssh:v1:[0-9.]{7,15}:[0-9]{1,5}:SHA256:[A-Za-z0-9+/]{43}$ ]] || die "Invalid local phone identity."
     [ "${CONF_WEB_PORT:-8090}" = 8090 ] || die "Phone wizard needs the standard local-only port."
   fi
+  if [ "$desktop_setup" = 1 ] || [ "$phone_setup" = 1 ]; then web_local_engine_safe; fi
   if [ "$local_only" = 1 ]; then
     mkdir -p "$(web_dir)"
     touch "$(web_dir)/.local-only"
@@ -304,6 +320,12 @@ cmd_web() {
   if [ "$link" = 0 ]; then
     ok "The admin page is on: http://$(web_bind):${CONF_WEB_PORT:-8090} (local-only if bound to 127.0.0.1)."
     say "  First sign-in: on the server, ${C_B}sudo bip web${C_0} prints a one-time link."
+    return 0
+  fi
+  if [ "$desktop_setup" = 1 ]; then
+    local desktop_token
+    desktop_token="$(web_new_token 600)"
+    printf 'BIP_DESKTOP_URL=http://127.0.0.1:8090/setup?token=%s\n' "$desktop_token"
     return 0
   fi
   if [ "$phone_setup" = 1 ]; then

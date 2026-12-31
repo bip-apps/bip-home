@@ -9,14 +9,16 @@ phone_prepare_guard() {
     [ ! -e "$path" ] && [ ! -L "$path" ] || die "Existing Bip Home integration: $path."
   done
   local tool
-  for tool in git curl openssl python3 docker ssh-keygen ip systemctl; do
+  for tool in git curl openssl python3 docker ip systemctl; do
     command -v "$tool" >/dev/null 2>&1 || die "Install $tool on this computer first. Phone setup will not install system packages."
   done
   systemctl is-system-running --quiet || die "This pilot needs a healthy systemd host."
   [ -z "${DOCKER_HOST:-}" ] && [ -z "${DOCKER_CONTEXT:-}" ] && [ -z "${DOCKER_CONFIG:-}" ] || die "Clear Docker connection overrides before local setup."
   [ "$(docker context show)" = default ] && [ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock ] || die "Select the local default Docker daemon."
   docker info >/dev/null 2>&1 || die "Docker must already be working. No Docker service changes will be made."
-  local cv
+  local engine cv
+  engine="$(docker version --format '{{.Server.Version}}')" || die "Cannot verify Docker Engine version."
+  [[ "$engine" =~ ^([0-9]+)\. ]] && ((10#${BASH_REMATCH[1]} >= 28)) || die "Docker Engine 28+ is required for loopback-only admin setup."
   cv="$(docker compose version --short)" || die "Docker Compose 2.20+ is required."
   cv="${cv#v}"
   [[ "$cv" =~ ^([0-9]+)\.([0-9]+)\. ]] || die "Unknown Docker Compose version."
