@@ -88,9 +88,12 @@ function splitEmits(text) {
 function one(emits, k) { const v = emits[k]; return v && v.length ? v[v.length - 1] : ""; }
 
 async function loadFacts() {
-  const r = await api("/api/facts");
   FACTS = {};
-  for (const [k, v] of Object.entries(r.emits || {})) { FACTS[k] = v[v.length - 1]; FACTS[k + "_all"] = v; }
+  const r = await api("/api/facts");
+  if (r.rc !== 0 || !r.emits || typeof r.emits !== "object") {
+    throw new Error("Could not verify Bip Home's current status. Please try again.");
+  }
+  for (const [k, v] of Object.entries(r.emits)) { FACTS[k] = v[v.length - 1]; FACTS[k + "_all"] = v; }
   document.getElementById("ver").textContent = FACTS.version ? "version " + FACTS.version : "";
   return FACTS;
 }
@@ -193,7 +196,7 @@ async function followJob(id, onUpdate) {
     offset = r.offset;
     const st = splitEmits(text);
     const state = { log: st.log, emits: st.emits, done: r.done, rc: r.rc };
-    onUpdate && onUpdate(state);
+    if (onUpdate) await onUpdate(state);
     if (r.done) return state;
     await sleep(r.data ? 600 : 1500);
   }
@@ -223,7 +226,7 @@ function jobView(id, title, opts) {
   const wrap = h("div", {}, h("h1", { text: title }), h("div", { class: "card" }, status, current, opts.cancel === false ? null : cancel), guide, result, details);
   show(wrap);
   let tsShown = "", pkShown = "", cfShown = 0;
-  return followJob(id, (st) => {
+  return followJob(id, async (st) => {
     pre.textContent = st.log;
     if (details.open) pre.scrollTop = pre.scrollHeight;
     const steps = st.log.split("\n").filter((l) => l.startsWith("==> "));
@@ -253,15 +256,29 @@ function jobView(id, title, opts) {
     const pk = one(st.emits, "passkey_link");
     if (pk && pk !== pkShown) { pkShown = pk; guide.append(passkeyCard(pk)); }
     if (st.done) {
-      status.replaceChildren(st.rc === 0
-        ? h("div", { class: "row" }, icon("ok"), h("b", { text: opts.okText || "Done." }))
-        : h("div", { class: "row" }, icon("bad"), h("b", { text: (opts.failText || "It didn't work.") + " " + errorLines(st.log) })));
-      status.parentElement.classList.add(st.rc === 0 ? "ok" : "bad");
       cancel.remove();
-      current.textContent = st.rc === 0 ? "" : "The details below say what happened. 'Check everything' (Status) explains most problems.";
-      if (st.rc !== 0) details.open = true;
-      if (opts.onDone) opts.onDone(st, result);
+      let verified = st.rc === 0;
+      if (verified && opts.verify) {
+        status.replaceChildren(busyLine("Verifying your server…"));
+        current.textContent = "Checking that setup really completed.";
+        try { verified = (await opts.verify(st)) === true; }
+        catch (e) { verified = false; }
+      }
+      st.verified = verified;
+      const message = verified ? (opts.okText || "Done.")
+        : st.rc === 0 ? "Completion could not be verified."
+        : (opts.failText || "It didn't work.") + " " + errorLines(st.log);
+      status.replaceChildren(h("div", { class: "row" }, icon(verified ? "ok" : "bad"), h("b", { text: message })));
+      status.parentElement.classList.add(verified ? "ok" : "bad");
+      current.textContent = verified ? "" : "Review the details before retrying.";
+      if (!verified) details.open = true;
+      if (opts.onDone) await opts.onDone(st, result);
     }
+  }).catch(() => {
+    cancel.remove();
+    status.replaceChildren(msg("warn", "Lost contact with Bip Home. The operation may still be running."));
+    current.textContent = "Reconnect to check its status before starting another operation.";
+    result.replaceChildren(h("button", { class: "primary", text: "Reconnect", onclick: boot }));
   });
 }
 
@@ -513,11 +530,11 @@ function viewWizard() {
 
 function setupJob(id) {
   tabsEl.hidden = true;
-  jobView(id, "Installing your Bip Home", {
+  return jobView(id, "Installing your Bip Home", {
     okText: "All set!", failText: "The installation stopped.",
+    verify: async () => (await loadFacts()).done === "1",
     onDone: async (st, result) => {
-      await loadFacts().catch(() => {});
-      if (st.rc !== 0 || FACTS.done !== "1") {
+      if (!st.verified) {
         result.replaceChildren(msg("warn", "Setup is not confirmed complete. Review the details before retrying."),
           h("div", { class: "actions" }, h("button", { text: "Return to setup", onclick: boot })));
         return;
