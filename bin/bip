@@ -109,8 +109,8 @@ apply_all() {
   fi
   step "Starting everything"
   dc up -d --remove-orphans || die "docker compose up failed (bip logs)."
-  has_app bipplay && { bipplay_wait 900 || true; }
-  has_app bippic && { bippic_wait || true; }
+  if has_app bipplay; then bipplay_wait 900 || die "BipPlay health check failed. Setup is incomplete; inspect bip doctor before retrying."; fi
+  if has_app bippic; then bippic_wait || die "BipPic health check failed. Setup is incomplete; inspect bip doctor before retrying."; fi
   tailscale_sync
   buddy_store_sync || true
   backup_install_cron

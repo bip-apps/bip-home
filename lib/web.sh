@@ -144,7 +144,7 @@ web_store_token() { # <ttl seconds>   (token on stdin)
 # A one-time sign-in link (24 hours).
 web_new_token() { # -> prints the token
   local tok; tok="$(gen_hex 24)"
-  printf '%s' "$tok" | web_store_token 86400
+  printf '%s' "$tok" | web_store_token "${1:-86400}"
   printf '%s' "$tok"
 }
 
@@ -153,7 +153,7 @@ web_up() {
   web_runner_up
   web_container_up
   # Migration: installs made before the admin page existed.
-  if [ -n "$CONF_APPS" ] && [ -f "$BIP_HOME/docker-compose.yml" ] && [ ! -f "$BIP_HOME/.setup-done" ]; then touch "$BIP_HOME/.setup-done"; fi
+  if [ -n "$CONF_APPS" ] && [ -f "$BIP_HOME/docker-compose.yml" ] && [ ! -f "$BIP_HOME/.setup-done" ] && [ ! -f "$BIP_HOME/.phone-prepared" ]; then touch "$BIP_HOME/.setup-done"; fi
   return 0
 }
 
@@ -256,7 +256,7 @@ web_facts() {
 }
 
 cmd_web() {
-  local reset=0 first=0 link=1 local_only=0 trusted_lan=0
+  local reset=0 first=0 link=1 local_only=0 trusted_lan=0 phone_setup=0
   while [ $# -gt 0 ]; do
     case "$1" in
       facts) web_facts; return 0 ;;
@@ -265,6 +265,7 @@ cmd_web() {
       --local-only) local_only=1 ;;
       --trusted-lan) trusted_lan=1 ;;
       --first-run) first=1 ;;
+      --phone-setup) phone_setup=1 ;;
       --no-link) link=0 ;;     # start the page without making a sign-in link (unattended installs)
       -h|--help|help)
         say "Usage: bip web                     the admin page's address and a new one-time sign-in link"
@@ -279,6 +280,12 @@ cmd_web() {
   done
   [ "$(id -u)" = 0 ] || [ "${BIP_ALLOW_USER:-0}" = 1 ] || die "Run it with sudo: sudo bip web"
   [ "$local_only" = 0 ] || [ "$trusted_lan" = 0 ] || die "Choose --local-only or --trusted-lan, not both."
+  if [ "$phone_setup" = 1 ]; then
+    [ "$local_only" = 1 ] && [ "$first" = 1 ] && [ "$link" = 1 ] && [ "$reset" = 0 ] || die "Phone preparation requires fresh local-only setup."
+    [ -f "$BIP_HOME/.phone-prepared" ] && [ ! -e "$BIP_HOME/.setup-done" ] || die "No incomplete phone-authorized setup."
+    [[ "${BIP_PHONE_IDENTITY:-}" =~ ^biphome-ssh:v1:[0-9.]{7,15}:[0-9]{1,5}:SHA256:[A-Za-z0-9+/]{43}$ ]] || die "Invalid local phone identity."
+    [ "${CONF_WEB_PORT:-8090}" = 8090 ] || die "Phone wizard needs the standard local-only port."
+  fi
   if [ "$local_only" = 1 ]; then
     mkdir -p "$(web_dir)"
     touch "$(web_dir)/.local-only"
@@ -297,6 +304,17 @@ cmd_web() {
   if [ "$link" = 0 ]; then
     ok "The admin page is on: http://$(web_bind):${CONF_WEB_PORT:-8090} (local-only if bound to 127.0.0.1)."
     say "  First sign-in: on the server, ${C_B}sudo bip web${C_0} prints a one-time link."
+    return 0
+  fi
+  if [ "$phone_setup" = 1 ]; then
+    local phone_token phone_code
+    phone_token="$(web_new_token 600)"
+    phone_code="biphome-web:v1:${BIP_PHONE_IDENTITY#biphome-ssh:v1:}:$phone_token"
+    say "Scan this private, one-time code in BipPlay or BipPic > Set up a new Bip Home."
+    say "The wizard is bound to 127.0.0.1; the phone connects through verified SSH."
+    say "This setup code is secret, expires in 10 minutes, and works once."
+    show_qr "$phone_code"
+    say "$phone_code"
     return 0
   fi
   if [ "$first" = 1 ]; then web_print_link "$(web_new_token)" first; else web_print_link "$(web_new_token)"; fi

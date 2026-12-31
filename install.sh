@@ -11,6 +11,8 @@
 #   bash install.sh --web    finish in the browser (the default when there's no terminal to answer)
 #   bash install.sh --local-web  finish in a browser on this PC, or through an existing SSH tunnel
 #   bash install.sh --phone-code  show local SSH identity QR (read-only; no installation)
+#   sudo bash install.sh --phone-prepare  fresh, local-only phone wizard (verified local bundle)
+#   sudo bash install.sh --phone-resume  renew code for an incomplete phone-authorized setup
 #   bash install.sh --cli    answer the four questions here instead
 #   bash install.sh --web --unattended   no questions here at all; starts the page without printing a link
 #                            (sign in later with: sudo bip web)
@@ -31,13 +33,15 @@ warn() { printf '  [!] %s\n' "$*" >&2; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 FINISH=""   # web | cli
-UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0 PHONE_CODE=0
+UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0 PHONE_CODE=0 PHONE_PREPARE=0 PHONE_RESUME=0
 for a in "$@"; do
   case "$a" in
     --yes|-y) export BIP_YES=1 ;;
     --web) FINISH=web ;;
     --local-web) FINISH=web; LOCAL_WEB=1 ;;
     --phone-code) PHONE_CODE=1 ;;
+    --phone-prepare) PHONE_PREPARE=1 ;;
+    --phone-resume) PHONE_RESUME=1 ;;
     --cli) FINISH=cli ;;
     --unattended) UNATTENDED=1; FINISH=web ;;
     --box) BOX=1; UNATTENDED=1; FINISH=web ;;
@@ -70,9 +74,9 @@ case "$OS_ID $OS_LIKE" in
      warn "curl, openssl and python3 are already installed; otherwise install them yourself first." ;;
 esac
 
-# Phone provisioning pilot: print a public SSH identity from the console the owner
+# Phone provisioning: print a public SSH identity from the console the owner
 # already trusts. No passwords, no sudo, no host key changes, no network probes.
-if [ "$PHONE_CODE" = 1 ]; then
+if [ "$PHONE_CODE" = 1 ] || [ "$PHONE_PREPARE" = 1 ] || [ "$PHONE_RESUME" = 1 ]; then
   command -v python3 >/dev/null || die "Python 3 is needed to prepare a phone code."
   command -v ssh-keygen >/dev/null || die "SSH is not available. Enable SSH on this computer first."
   command -v ip >/dev/null || die "No network address tool; use your computer's network settings."
@@ -108,6 +112,30 @@ except (ValueError, OSError, subprocess.SubprocessError, KeyError, IndexError):
     sys.exit("Could not determine the local SSH public identity.")
 PYPHONE
 )" || die "Phone setup code was not created."
+  if [ "$PHONE_RESUME" = 1 ]; then
+    [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || die "Use sudo bash install.sh --phone-resume by itself."
+    [ "$BIP_HOME" = /opt/bip-home ] && [ -f /opt/bip-home/.phone-prepared ] && [ ! -e /opt/bip-home/.setup-done ] || die "No incomplete phone-authorized setup at the standard path."
+    [ -x /opt/bip-home/app/bin/bip ] || die "Installed wizard is missing."
+    exec env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 BIP_HOME=/opt/bip-home BIP_PHONE_IDENTITY="$code" /opt/bip-home/app/bin/bip web --first-run --local-only --phone-setup
+  elif [ "$PHONE_PREPARE" = 1 ]; then
+    [ "$#" = 1 ] || die "Use --phone-prepare by itself."
+    [ "$(id -u)" = 0 ] || die "Open a trusted console and run sudo bash install.sh --phone-prepare."
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    [ -f "$here/lib/phone-prepare.sh" ] && [ -f "$here/bin/bip" ] && [ -d "$here/web/app" ] || die "Use a verified, complete local release bundle."
+    # The root-authorized pilot must not carry overrides into initial system changes.
+    [ "$BIP_HOME" = /opt/bip-home ] || die "Phone setup uses the standard installation path."
+    for name in ${!BIP_@}; do
+      case "$name" in BIP_HOME|BIP_REPO|BIP_INSTALL_URL|BIP_PHONE_HOST|BIP_PHONE_PORT) ;;
+        *) die "Remove custom BIP settings before phone preparation: $name." ;;
+      esac
+    done
+    . "$here/lib/phone-prepare.sh"
+    phone_prepare_guard /opt/bip-home /usr/local/bin/bip /etc/systemd/system/bip-home-web.service
+    # Root approval occurs here, on the trusted console, not over the phone.
+    say "Preparing a fresh Bip Home admin wizard, local-only; no router or SSH settings changed."
+    export BIP_NO_PACKAGES=1 BIP_PHONE_IDENTITY="$code"
+    FINISH=web; LOCAL_WEB=1
+  else
   say "Bip Home: connect your phone to this computer (read-only pilot)"
   say "Use the QR code inside BipPlay or BipPic > Set up a new Bip Home."
   say "Scan only from a computer you own and trust. This is a public identity, not a password."
@@ -115,6 +143,7 @@ PYPHONE
   say "$code"
   say "SSH must already be enabled and accessible. Enter your existing non-root account on the phone only after verifying this identity."
   exit 0
+  fi
 fi
 
 # Read-only compatibility check: no sudo, packages, directories or service changes.
@@ -176,7 +205,11 @@ fi
 
 # --- 3. Resources ---------------------------------------------------------------------------
 mem=$(awk '/MemTotal/ {printf "%d", ($2/1024/1024)+0.5}' /proc/meminfo)
-mkdir -p "$BIP_HOME"
+if [ "$PHONE_PREPARE" = 1 ]; then
+  mkdir -m 755 "$BIP_HOME" || die "Installation path appeared during preparation. Stop and inspect it."
+else
+  mkdir -p "$BIP_HOME"
+fi
 disk=$(df -Pk "$BIP_HOME" | awk 'NR==2 {printf "%d", $4/1024/1024}')
 [ "$mem" -ge 2 ] || die "This computer has ${mem} GB of memory; at least 2 GB is required to start (4 GB for BipPlay, 8 GB for BipPic or both recommended)."
 [ "$disk" -ge "${BIP_MIN_DISK_GB:-10}" ] || die "Only ${disk} GB of free disk space in $BIP_HOME; at least ${BIP_MIN_DISK_GB:-10} GB is needed to start (50 GB recommended, plus media storage)."
@@ -258,6 +291,10 @@ args=()
 for a in "$@"; do case "$a" in --web|--local-web|--cli|--unattended|--box|--add-docker-group) ;; *) args+=("$a") ;; esac; done
 if [ "$BOX" = 1 ]; then
   exec "$BIP_HOME/app/bin/bip" box enable        # the page + the setup code from bip-box.txt (docs/box.md)
+fi
+if [ "$PHONE_PREPARE" = 1 ]; then
+  (umask 077; touch "$BIP_HOME/.phone-prepared")
+  exec "$BIP_HOME/app/bin/bip" web --first-run --local-only --phone-setup
 fi
 if [ "$LOCAL_WEB" = 1 ]; then
   exec "$BIP_HOME/app/bin/bip" web --first-run --local-only
