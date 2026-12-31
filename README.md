@@ -14,6 +14,25 @@ questions, installs everything, and ends with a QR code to scan with your phone.
 
 ## Easiest way: set up in your browser
 
+### Check before installing
+
+Download and inspect the installer first. Run its read-only compatibility
+report (no sudo, packages, files, or server changes):
+
+\`\`\`bash
+curl -fsSL -o install.sh https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh
+less install.sh
+bash install.sh --check
+bash install.sh --web
+\`\`\`
+
+The report checks memory, free storage, potentially occupied ports and existing
+Bip Home configuration. Resolve warnings before installing. Select Home Wi-Fi
+to start without a domain or external account; remote access can be added later.
+The installer no longer grants Docker group membership by default (that
+membership is effectively administrative access).
+
+
 Type **one command** on the server (the computer that will stay on):
 
 ```bash

@@ -146,13 +146,19 @@ EOF
   ask a "     Choose 1, 2 or 3" "$def_apps"
   case "$a" in 1|bipplay) CONF_APPS="bipplay" ;; 2|bippic) CONF_APPS="bippic" ;; 3|both|"bipplay bippic") CONF_APPS="bipplay bippic" ;; *) die "Please answer 1, 2 or 3." ;; esac
   # 4. Access
-  local def_acc=2
-  case "${BIP_ACCESS:-}" in home|lan) def_acc=1 ;; domain) def_acc=3 ;; esac
+  local def_acc=1
+  # Fresh installations start local. Re-running setup keeps an existing access
+  # choice unless the operator or an unattended installer selects another.
+  if ! has_access lan; then
+    if has_access tailscale; then def_acc=2
+    elif has_access domain; then def_acc=3; fi
+  fi
+  case "${BIP_ACCESS:-}" in home|lan) def_acc=1 ;; tailscale) def_acc=2 ;; domain) def_acc=3 ;; esac
   cat <<EOF
 
 4/4  How will your phones and TVs reach the server?
-     1) Home Wi-Fi only    nothing to set up; works only at home (needs recent apps, see README)
-     2) Tailscale          ${C_B}recommended${C_0}: at home and away, private, free account; passkeys work
+     1) Home Wi-Fi only    recommended to start; no account or domain; works at home (see README)
+     2) Tailscale          optional: at home and away, private; passkeys work
      3) Your own domain    e.g. photos.smithfamily.net, through a free Cloudflare Tunnel
      (You can add another one later: bip access add ...)
 EOF

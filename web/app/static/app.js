@@ -366,7 +366,7 @@ function viewWizard() {
   let tzGuess = "";
   try { tzGuess = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { tzGuess = ""; }
   const W = { step: 0, email: FACTS.email || "", tz: FACTS.tz || tzGuess || FACTS.tz_default || "UTC",
-    apps: "both", access: "tailscale", domain: "", tunnel: "", api: "" };
+    apps: "both", access: "lan", domain: "", tunnel: "", api: "" };
   const mem = Number(FACTS.mem_gb || 0);
   const steps = [stepEmail, stepTz, stepApps, stepAccess, stepReview];
 
@@ -429,9 +429,9 @@ function viewWizard() {
     };
     frame("How will your phones and TVs reach the server?", "You can add another way later, without reinstalling.",
       h("div", {}, choices("access", [
-        { value: "lan", icon: "wifi", title: "Home Wi-Fi only", text: "Nothing to set up, no account anywhere.",
+        { value: "lan", icon: "wifi", title: "Home Wi-Fi only", tag: "Start here", text: "No domain or extra account needed.",
           bullets: ["Works only at home", "Needs recent apps (BipPlay 0.20.0+, BipPic 0.6.0+)", "BipPic: password sign-in, no passkeys or family invites"] },
-        { value: "tailscale", icon: "shield", title: "Tailscale", tag: "recommended", text: "A private network between your own devices, at home and away. Free for families.",
+        { value: "tailscale", icon: "shield", title: "Tailscale", tag: "Optional remote access", text: "A private network between your own devices, at home and away.",
           bullets: ["Works everywhere, nothing public", "Passkeys and family invites work", "Every phone/TV needs the Tailscale app, signed in to your account"] },
         { value: "domain", icon: "globe", title: "Your own domain", text: "Like photos.smithfamily.net, through a free Cloudflare Tunnel.",
           bullets: ["Works everywhere without an extra app; easiest to share", "You need a domain (about 10 EUR/year) on Cloudflare", "For BipPlay video, Tailscale is better (Cloudflare's free plan limits video)"] },
