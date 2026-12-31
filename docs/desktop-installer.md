@@ -63,3 +63,42 @@ installation, native desktop authentication-agent test, dependency/recovery
 test, app pairing and signed release verification have succeeded. The wizard
 still fetches downstream app/container dependencies; those require a release
 supply-chain review.
+
+## Isolated acceptance checks (not a completed real installation)
+
+From the development checkout, run `bash tools/check-setup.sh` on Linux with
+Python 3 and Node.js. The automated workflow runs these checks and builds
+and opens the shipped launcher on a disposable Ubuntu 24.04 runner. Neither
+the script nor CI installs Bip Home, starts Docker or publishes releases.
+The HTTP integration test starts the actual admin server and runner in
+separate unprivileged processes, connected over their Unix socket, with a
+temporary fixture CLI. It covers token reuse, password setup, authentication,
+CSRF and origin enforcement, invalid input, concurrent installation refusal,
+health-check failure and retry, private pairing output, LAN-first service
+catalog and helper outage. Fixture success is not real media-service health.
+
+### Mandatory clean-machine release acceptance
+
+Use a separate disposable Ubuntu 24.04 desktop VM (64-bit; 8 GiB RAM
+recommended, at least 50 GiB available), with no existing Bip Home data or
+container engine. Never run this test on a household/production server.
+Verify the exact candidate package checksum from a trusted channel. Use
+synthetic accounts, a test LAN without real devices, and no production secrets.
+
+- [ ] Open the package in the desktop software installer; open Bip Home Setup.
+- [ ] Confirm the initial checks are read-only. Approve Docker dependency
+  installation through the native administrator dialog; verify versions and
+  check there are no unintended package changes.
+- [ ] Choose On this computer. Approve preparation; verify the setup listener
+  is loopback-only and reject reuse of the expired or consumed setup token.
+- [ ] Set an administrator password, select both apps and choose home Wi-Fi.
+  Verify actual service health and confirm the wizard never reports success
+  before both selected services are healthy.
+- [ ] In a separate disposable snapshot, induce a setup failure, verify
+  the error is understandable and retry through the launcher without losing data.
+- [ ] Pair a clean phone and TV with short-lived invites; verify LAN routing,
+  certificate validation, offline access and restart recovery. Check that
+  no family data or endpoint is embedded in public APKs.
+- [ ] Verify public/family update separation, signed release artifacts, and
+  website download links. Record the exact commits, checksums and observations
+  before approving public distribution.

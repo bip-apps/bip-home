@@ -1,0 +1,38 @@
+name: Setup installer checks
+on:
+  pull_request:
+  push:
+    branches: [develop/connect-core-home]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  setup-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run the isolated setup checks
+        run: bash tools/check-setup.sh
+      - name: Build Debian package and test the window on a disposable runner
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-tk xvfb xauth
+          out="$(mktemp -d)"
+          tools/build-desktop-deb.sh HEAD "$out"
+          deb=("$out"/*.deb)
+          (cd "$out"; sha256sum --check -- *.sha256)
+          mkdir -p "$out/root" "$out/control"
+          dpkg-deb -x "${deb[0]}" "$out/root"
+          dpkg-deb -e "${deb[0]}" "$out/control"
+          test ! -e "$out/control/preinst"
+          test ! -e "$out/control/postinst"
+          test ! -e "$out/control/prerm"
+          test ! -e "$out/control/postrm"
+          # Open the shipped launcher without invoking Polkit or installing anything.
+          xvfb-run -a python3 "$out/root/usr/bin/bip-home-setup" --smoke
+          test ! -e /opt/bip-home
