@@ -10,6 +10,11 @@ import shutil
 import subprocess
 import threading
 import webbrowser
+import sys
+# Installed module is in the package's fixed library directory.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "lib/bip-home-setup") if pathlib.Path(__file__).name == "bip-home-setup"
+                else str(pathlib.Path(__file__).resolve().parent))
+from lan_pairing import select_lan, start_lan
 
 BASE = pathlib.Path("/opt/bip-home")
 HELPER = "/usr/lib/bip-home-setup/prepare"
@@ -36,12 +41,21 @@ def facts(base=BASE):
     docker = shutil.which("docker") is not None
     ssh = pathlib.Path("/etc/ssh/ssh_host_ecdsa_key.pub").is_file() and shutil.which("ssh-keygen") is not None
     linux = platform.system() == "Linux" and platform.machine() in ("x86_64", "aarch64", "arm64")
-    return {"state": classify(base), "memory": memory, "disk": disk,
+    try:
+        select_lan()
+        lan = True
+    except (OSError, ValueError, subprocess.SubprocessError):
+        lan = False
+    return {"lan": lan, "state": classify(base), "memory": memory, "disk": disk,
             "docker": docker, "ssh": ssh, "compatible": linux and memory >= 4 and disk >= 40}
 
 
 def action_plan(f, mode):
     # Existing installation cannot be overwritten, even on healthy hardware.
+    if mode == "lan":
+        if not f.get("lan"):
+            return None
+        mode = "desktop"  # Fixed administrator helper, loopback only.
     if mode not in ("desktop", "phone"):
         return None
     if f["state"] == "resume":
@@ -129,12 +143,14 @@ def main():
     summary = ttk.Label(body, text="", wraplength=640, justify="left")
     summary.pack(anchor="w", fill="x", pady=(0, 16))
     ttk.Label(body, text="Where do you want to finish setup?", font=("Sans", 12, "bold")).pack(anchor="w")
-    mode = tk.StringVar(value="desktop")
+    mode = tk.StringVar(value="lan")
     local = ttk.Radiobutton(body, text="On this computer — easiest; no SSH required.", value="desktop", variable=mode)
     local.pack(anchor="w", pady=(8, 4))
-    phone = ttk.Radiobutton(body, text="On my phone — scan a private QR code in BipPlay or BipPic.", value="phone", variable=mode)
+    lan = ttk.Radiobutton(body, text="On my phone — scan a private QR code on home Wi-Fi.", value="lan", variable=mode)
+    lan.pack(anchor="w", pady=(4, 4))
+    phone = ttk.Radiobutton(body, text="Advanced — use an existing SSH account.", value="phone", variable=mode)
     phone.pack(anchor="w", pady=(4, 10))
-    ttk.Label(body, text="Phone setup needs an existing SSH account. Bip does not enable SSH or change its passwords.",
+    ttk.Label(body, text="Wi-Fi pairing needs the matching development app, not a password or SSH. Approve setup on this computer.",
               style="Sub.TLabel", wraplength=640).pack(anchor="w", pady=(0, 12))
     status = ttk.Label(body, text="", wraplength=640, justify="left")
     status.pack(anchor="w", fill="x", pady=(4, 8))
@@ -149,19 +165,22 @@ def main():
     button_row = ttk.Frame(body)
     button_row.pack(side="bottom", fill="x", pady=(8, 0))
     events = queue.Queue()
-    state = {"busy": False, "facts": None, "url": None, "code": None, "image": None}
+    state = {"busy": False, "facts": None, "url": None, "code": None, "image": None, "bridge": None, "copied": None, "selected": None}
     primary = ttk.Button(button_row, style="Primary.TButton")
     primary.pack(side="right")
     refresh = ttk.Button(button_row, text="Check again")
     refresh.pack(side="left")
     copy = ttk.Button(button_row, text="Copy private code")
-    close = ttk.Button(button_row, text="Close", command=root.destroy)
+    close = ttk.Button(button_row, text="Close", command=lambda: on_close())
     close.pack(side="right", padx=8)
 
     def update_button(*_):
         f = state["facts"]
         if not f or state["busy"]:
             primary.configure(state="disabled")
+            return
+        if state["bridge"] and state["bridge"].status() == "connected":
+            primary.configure(text="Close phone connection", command=scan, state="normal")
             return
         if state["url"]:
             primary.configure(text="Open setup page", command=open_page, state="normal")
@@ -177,9 +196,29 @@ def main():
                                     "Continue setup" if f["state"] == "resume" else "Prepare Bip Home"),
                               command=start, state="normal" if action else "disabled")
 
+    def clear_code():
+        copied = state["copied"]
+        if copied:
+            try:
+                if root.clipboard_get() == copied:
+                    root.clipboard_clear()
+            except tk.TclError:
+                pass
+        state.update(code=None, image=None, copied=None)
+        qr.configure(image="")
+        copy.pack_forget()
+
+    def end_bridge():
+        bridge = state["bridge"]
+        if bridge:
+            bridge.close()
+            state["bridge"] = None
+        clear_code()
+
     def scan():
         if state["busy"]:
             return
+        end_bridge()
         state.update(url=None, code=None, image=None)
         qr.configure(image="")
         qr_text.configure(text="")
@@ -203,7 +242,8 @@ def main():
             else:
                 status.configure(text="Basic checks passed. The administrator check will verify Docker, existing services and ports.")
             phone.configure(state="normal" if f["ssh"] else "disabled")
-            if not f["ssh"]:
+            lan.configure(state="normal" if f["lan"] else "disabled")
+            if (mode.get() == "phone" and not f["ssh"]) or (mode.get() == "lan" and not f["lan"]):
                 mode.set("desktop")
         except (OSError, ValueError, StopIteration):
             state["facts"] = None
@@ -227,6 +267,7 @@ def main():
             return
         root.clipboard_clear()
         root.clipboard_append(code)
+        state["copied"] = code
         status.configure(text="Private code copied. Paste it into BipPlay or BipPic. Do not share it.")
         def clear():
             try:
@@ -255,17 +296,46 @@ def main():
                            "Bip will not replace an existing installation. The media services are installed only after approval in the wizard.")
         if not messagebox.askyesno("Administrator approval", explanation, parent=root):
             return
-        state.update(busy=True, url=None, code=None, image=None)
+        end_bridge()
+        state.update(busy=True, url=None, code=None, image=None, selected=mode.get())
         qr.configure(image="")
         qr_text.configure(text="")
         copy.pack_forget()
-        for widget in (primary, refresh, local, phone, close):
+        for widget in (primary, refresh, local, lan, phone, close):
             widget.configure(state="disabled")
         status.configure(text="Waiting for administrator approval, then preparing. Keep this window open.")
         progress.start(12)
         threading.Thread(target=run_action, args=(action, events), daemon=True).start()
 
+    def show_code(code, direct):
+        state["code"] = code
+        try:
+            png = subprocess.run(["/usr/bin/qrencode", "-t", "PNG", "-s", "3" if direct else "4", "-o", "-"],
+                                 input=code.encode(), capture_output=True, check=True, timeout=10).stdout
+            state["image"] = tk.PhotoImage(data=base64.b64encode(png))
+            qr.configure(image=state["image"])
+            qr_text.configure(text="Scan in BipPlay or BipPic → Set up a new Bip Home. Code expires in 10 minutes.")
+        except (OSError, subprocess.SubprocessError, tk.TclError):
+            qr_text.configure(text="QR rendering failed. Use Copy private code and paste it into your phone.")
+        copy.configure(command=copy_code)
+        copy.pack(side="left", padx=8)
+        status.configure(text="Keep this window open while setting up on your phone." if direct else
+                              "Scan this private setup code only with your own phone.")
+
     def poll():
+        bridge = state["bridge"]
+        if bridge:
+            current = bridge.status()
+            if current == "connected" and state["code"]:
+                clear_code()
+                qr_text.configure(text="")
+                status.configure(text="Phone connected. Keep this window open until setup is finished.")
+                update_button()
+            elif current == "closed":
+                end_bridge()
+                qr_text.configure(text="")
+                status.configure(text="The private session expired. Use Continue setup for a new code.")
+                update_button()
         try:
             while True:
                 _, rc, result, error = events.get_nowait()
@@ -280,21 +350,20 @@ def main():
                 elif result[0] == "deps":
                     status.configure(text="Docker dependencies installed. Click Prepare Bip Home to continue.")
                 elif result[0] == "url":
-                    state["url"] = result[1]
-                    status.configure(text="The private local setup page is ready. Open it to choose apps and configure your home.")
+                    if state["selected"] == "lan":
+                        try:
+                            bridge = start_lan(result[1].split("token=", 1)[1])
+                            state["bridge"] = bridge
+                            show_code(bridge.code, True)
+                        except (OSError, ValueError, subprocess.SubprocessError):
+                            end_bridge()
+                            state["url"] = result[1]
+                            status.configure(text="Could not open a private Wi-Fi connection. Finish on this computer instead.")
+                    else:
+                        state["url"] = result[1]
+                        status.configure(text="The private local setup page is ready. Open it to choose apps and configure your home.")
                 elif result[0] == "phone":
-                    state["code"] = result[1]
-                    try:
-                        png = subprocess.run(["/usr/bin/qrencode", "-t", "PNG", "-s", "4", "-o", "-"],
-                                             input=state["code"].encode(), capture_output=True, check=True, timeout=10).stdout
-                        state["image"] = tk.PhotoImage(data=base64.b64encode(png))
-                        qr.configure(image=state["image"])
-                        qr_text.configure(text="Scan in BipPlay or BipPic → Set up a new Bip Home. Code expires in 10 minutes.")
-                    except (OSError, subprocess.SubprocessError, tk.TclError):
-                        qr_text.configure(text="QR rendering failed. Use Copy private code and paste it into your phone.")
-                    copy.configure(command=copy_code)
-                    copy.pack(side="left", padx=8)
-                    status.configure(text="Scan this private setup code only with your own phone.")
+                    show_code(result[1], False)
                 update_button()
         except queue.Empty:
             pass
@@ -304,6 +373,7 @@ def main():
         if state["busy"]:
             messagebox.showinfo("Preparation in progress", "Wait for the preparation result before closing this window.", parent=root)
         else:
+            end_bridge()
             root.destroy()
 
     refresh.configure(command=scan)

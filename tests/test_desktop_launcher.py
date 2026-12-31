@@ -31,7 +31,11 @@ class DesktopTest(unittest.TestCase):
     def test_plan(self):
         f=dict(state="fresh",compatible=True,docker=False,ssh=False)
         self.assertEqual(m.action_plan(f,"desktop"),"dependencies")
+        self.assertIsNone(m.action_plan(f,"lan"))
+        f["lan"]=True
+        self.assertEqual(m.action_plan(f,"lan"),"dependencies")
         f["docker"]=True
+        self.assertEqual(m.action_plan(f,"lan"),"desktop")
         self.assertEqual(m.action_plan(f,"desktop"),"desktop")
         self.assertIsNone(m.action_plan(f,"phone"))
         f["ssh"]=True
@@ -39,6 +43,7 @@ class DesktopTest(unittest.TestCase):
         f["state"]="resume"
         self.assertEqual(m.action_plan(f,"phone"),"resume-phone")
         self.assertEqual(m.action_plan(f,"desktop"),"resume-desktop")
+        self.assertEqual(m.action_plan(f,"lan"),"resume-desktop")
         for state in ("complete","existing"):
             f["state"]=state
             self.assertIsNone(m.action_plan(f,"desktop"))

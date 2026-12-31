@@ -16,6 +16,7 @@ install -d -m 755 "$pkg/usr/bin" "$pkg/usr/lib/bip-home-setup/payload" "$pkg/usr
 install -m 755 "$src/desktop/launcher.py" "$pkg/usr/bin/bip-home-setup"
 for file in prepare prepare-root; do install -m 755 "$src/desktop/$file" "$pkg/usr/lib/bip-home-setup/$file"; done
 install -m 644 "$src/desktop/dependencies.sh" "$pkg/usr/lib/bip-home-setup/dependencies.sh"
+install -m 644 "$src/desktop/lan_pairing.py" "$pkg/usr/lib/bip-home-setup/lan_pairing.py"
 install -m 644 "$src/desktop/bip-home-setup.desktop" "$pkg/usr/share/applications/"
 install -m 644 "$src/desktop/org.bipapps.home.setup.policy" "$pkg/usr/share/polkit-1/actions/"
 install -m 644 "$src/desktop/bip-home-setup.svg" "$pkg/usr/share/icons/hicolor/scalable/apps/"

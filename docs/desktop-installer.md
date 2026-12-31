@@ -22,15 +22,16 @@
    convenience curl-to-shell script, changes SSH configuration or changes the
    router. Docker's own package may start the service and configure local
    networking. Systems with an already working compatible Docker can skip this.
-5. Choose **On this computer** (recommended, no SSH required), or **On my
-   phone** if an existing SSH account can reach the computer. Click **Prepare
+5. Choose **On my phone** for direct home Wi-Fi setup, or **On this computer**
+   when the network is unavailable. The advanced SSH option remains available. Click **Prepare
    Bip Home** and approve the operating system's administrator prompt. Password
    entry belongs to the operating system, not the launcher. Only a fixed,
    root-owned helper is authorized. No arbitrary shell command is accepted.
 6. The existing graphical wizard starts at 127.0.0.1:8090 after collision,
    local Docker, resource and port checks. Open its one-time local URL, or
-   privately scan its ten-minute QR code in BipPlay/BipPic and authenticate with
-   the existing SSH account. The wizard installs the selected media services
+   privately scan its ten-minute QR code in the matching development version
+   of BipPlay/BipPic. Confirm it came from your own computer. No SSH login or
+   administrator password is sent from the phone. Keep the launcher open. The wizard installs the selected media services
    after explicit approval and checks their health. The completed installation
    remains at /opt/bip-home; closing/uninstalling the launcher does not remove
    media, services or configuration.
@@ -38,11 +39,21 @@
    the installer and choose Continue setup. An unrecognized preexisting
    directory is refused. This pilot has no destructive cleanup or rollback.
 
-The default wizard needs no SSH and can be used on the computer itself.
-A machine without a graphical desktop still needs trusted local preparation
-or a preconfigured Bip Home Box image. The phone path requires already enabled
-SSH; the launcher does not weaken SSH authentication or enable it on users'
-behalf. It is not a Windows installer.
+The direct phone path is a development pilot, not a public release. It uses a
+temporary TLS listener on an unambiguous private IPv4 interface, a QR-pinned
+ephemeral certificate, single-use 256-bit claim, and a distinct 256-bit session
+bound to the phone's source address. Only the loopback wizard on port 8090 can
+be reached. The claim expires after 10 minutes, the session after 30 minutes;
+closing or refreshing the launcher revokes it. The phone opens a loopback
+browser page over the tunnel. Keep both devices on the same trusted home Wi-Fi.
+If the network blocks direct access, finish on the computer. No router or
+firewall opening is performed; the direct pilot does not support Tailscale,
+public IPv4, IPv6 or network changes during pairing.
+
+Headless computers still need trusted local preparation or a preconfigured
+Bip Home Box image. The advanced SSH path uses existing SSH authentication.
+This is not a Windows installer. Approve the OS administrator prompt on the
+computer itself; do not send administrator passwords to the phone.
 
 Docker 28 or newer is intentionally required because earlier engines can expose
 a localhost-published port to other hosts on the same layer-2 network
@@ -55,7 +66,7 @@ from an exact version-control commit, with deterministic timestamps and
 root-owned files. No package installation takes place during the build.
 `python3 tests/test_desktop_launcher.py` and `bash tests/desktop-policy.sh`
 exercise routing, parsing, dependency plans and local-only token policy without
-root or real service changes. The launcher supports a non-mutating
+root or real service changes. The LAN bridge fixtures additionally check certificate pinning, replay, expiry, closure, unauthorized requests and GET/POST relay. The launcher supports a non-mutating
 `--smoke` flag to open and close the window under a virtual display.
 
 The package is not ready for public distribution until a full clean-machine
@@ -91,6 +102,7 @@ synthetic accounts, a test LAN without real devices, and no production secrets.
   check there are no unintended package changes.
 - [ ] Choose On this computer. Approve preparation; verify the setup listener
   is loopback-only and reject reuse of the expired or consumed setup token.
+- [ ] In a separate fresh snapshot choose On my phone, scan from a physical Android phone, confirm identity, and verify pairing, expiry, network failure and close/retry without touching existing data.
 - [ ] Set an administrator password, select both apps and choose home Wi-Fi.
   Verify actual service health and confirm the wizard never reports success
   before both selected services are healthy.
