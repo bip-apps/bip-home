@@ -125,7 +125,7 @@ class ServerTest(unittest.TestCase):
     def test_index_and_security_headers(self):
         r, _, data = self.req("GET", "/")
         self.assertEqual(r.status, 200)
-        self.assertIn(b"bip-home", data)
+        self.assertIn(b"Bip Home", data)
         self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
         self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
         r, _, _ = self.req("GET", "/static/app.js")

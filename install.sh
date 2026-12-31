@@ -9,6 +9,7 @@
 #
 # Then you finish in your browser (a link and a QR code are printed), or in the terminal:
 #   bash install.sh --web    finish in the browser (the default when there's no terminal to answer)
+#   bash install.sh --local-web  finish in a browser on this PC, or through an existing SSH tunnel
 #   bash install.sh --cli    answer the four questions here instead
 #   bash install.sh --web --unattended   no questions here at all; starts the page without printing a link
 #                            (sign in later with: sudo bip web)
@@ -29,11 +30,12 @@ warn() { printf '  [!] %s\n' "$*" >&2; }
 die()  { printf '\nError: %s\n' "$*" >&2; exit 1; }
 
 FINISH=""   # web | cli
-UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0
+UNATTENDED=0 BOX=0 CHECK_ONLY=0 DOCKER_GROUP=0 LOCAL_WEB=0
 for a in "$@"; do
   case "$a" in
     --yes|-y) export BIP_YES=1 ;;
     --web) FINISH=web ;;
+    --local-web) FINISH=web; LOCAL_WEB=1 ;;
     --cli) FINISH=cli ;;
     --unattended) UNATTENDED=1; FINISH=web ;;
     --box) BOX=1; UNATTENDED=1; FINISH=web ;;
@@ -42,6 +44,10 @@ for a in "$@"; do
     --help|-h) sed -n '2,19p' "${BASH_SOURCE[0]:-/dev/null}" 2>/dev/null || true; exit 0 ;;
   esac
 done
+
+if [ "$LOCAL_WEB" = 1 ] && { [ "$BOX" = 1 ] || [ "$UNATTENDED" = 1 ] || [ "$FINISH" = cli ]; }; then
+  die "Use --local-web separately from --box, --unattended and --cli."
+fi
 
 # --- 1. The machine -------------------------------------------------------------------------
 [ "$(uname -s)" = Linux ] || die "bip-home runs on Linux (an old PC, a mini-PC or a Raspberry Pi 5 with Ubuntu or Debian)."
@@ -200,9 +206,12 @@ if [ -z "$FINISH" ]; then
   fi
 fi
 args=()
-for a in "$@"; do case "$a" in --web|--cli|--unattended|--box|--add-docker-group) ;; *) args+=("$a") ;; esac; done
+for a in "$@"; do case "$a" in --web|--local-web|--cli|--unattended|--box|--add-docker-group) ;; *) args+=("$a") ;; esac; done
 if [ "$BOX" = 1 ]; then
   exec "$BIP_HOME/app/bin/bip" box enable        # the page + the setup code from bip-box.txt (docs/box.md)
+fi
+if [ "$LOCAL_WEB" = 1 ]; then
+  exec "$BIP_HOME/app/bin/bip" web --first-run --local-only
 fi
 if [ "$FINISH" = web ] && [ "$UNATTENDED" = 1 ]; then
   exec "$BIP_HOME/app/bin/bip" web --first-run --no-link

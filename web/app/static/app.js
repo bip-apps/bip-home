@@ -279,6 +279,10 @@ function passkeyCard(link) {
 // ---------------------------------------------------------------------------------------------
 // Sign in / password
 // ---------------------------------------------------------------------------------------------
+function adminTransportNotice() {
+  if (location.protocol === "https:" || ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname)) return null;
+  return msg("warn", "This admin connection uses unencrypted HTTP. Prefer administration on the server itself or through an encrypted SSH tunnel. Do not enter passwords on an untrusted network.");
+}
 function viewLogin() {
   tabsEl.hidden = true;
   const e = new URLSearchParams(location.search).get("e");
@@ -291,7 +295,7 @@ function viewLogin() {
     try { await api("/api/login", { password: pw.value }); location.replace("/"); }
     catch (err) { out.replaceChildren(msg("bad", err.message)); pw.select(); }
   });
-  show(h("h1", { text: "Your bip-home" }),
+  show(h("h1", { text: "Welcome to Bip Home" }), adminTransportNotice(),
     e === "token" ? msg("bad", "That sign-in link was already used or is too old. On the server, type ", h("code", { text: "bip web" }), " for a new one.") : null,
     e === "wait" ? msg("bad", "Too many tries. Wait 15 minutes.") : null,
     ME.hasPassword ? h("div", { class: "card" }, form, out,
@@ -345,7 +349,7 @@ function passwordForm(first, onDone) {
 
 function viewSetPassword() {
   tabsEl.hidden = true;
-  show(h("h1", { text: "Welcome to bip-home" }),
+  show(h("h1", { text: "Secure your Bip Home" }), adminTransportNotice(),
     h("p", { text: "First, choose a password for this page. You'll use it to come back here (from any phone or computer at home)." }),
     h("div", { class: "card" }, passwordForm(true, boot)),
     h("p", { class: "hint" }, "Forgot it later? On the server: ", h("code", { text: "bip web --reset-password" }), "."));
@@ -367,14 +371,24 @@ function viewWizard() {
   try { tzGuess = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { tzGuess = ""; }
   const W = { step: 0, email: FACTS.email || "", tz: FACTS.tz || tzGuess || FACTS.tz_default || "UTC",
     apps: "both", access: "lan", domain: "", tunnel: "", api: "" };
-  const mem = Number(FACTS.mem_gb || 0);
-  const steps = [stepEmail, stepTz, stepApps, stepAccess, stepReview];
+  const mem = Number(FACTS.mem_gb || 0), disk = Number(FACTS.disk_gb || 0);
+  const steps = [stepComputer, stepApps, stepAccount, stepAccess, stepReview];
+  const titles = ["Computer", "Apps", "Account", "Connection", "Review"];
+  let installing = false;
+  function resourceProblem() {
+    if (!mem || !disk) return "Couldn't read the computer's available resources. Reload the page and try again.";
+    if (mem < 2) return "This computer needs at least 2 GB of memory.";
+    if (disk < 10) return "This computer needs at least 10 GB of free storage to start. Free up space or use another drive.";
+    return "";
+  }
 
   function frame(title, intro, body, next, nextLabel) {
     const out = h("div");
-    const dots = h("div", { class: "dots", "aria-hidden": "true" }, [0, 1, 2, 3, 4].map((i) => h("i", { class: i <= W.step ? "on" : "" })));
+    const dots = h("ol", { class: "setup-progress", "aria-label": "Setup progress" }, titles.map((label, i) =>
+      h("li", { class: i === W.step ? "current" : i < W.step ? "complete" : "", "aria-current": i === W.step ? "step" : null },
+        h("span", {}, i < W.step ? "✓" : String(i + 1)), h("b", { text: label }))));
     const back = W.step > 0 ? h("button", { type: "button", text: "Back", onclick: () => { W.step--; render(); } }) : null;
-    const form = h("form", {}, body, out, h("div", { class: "actions" }, back, h("button", { class: "primary", type: "submit", text: nextLabel || "Next" })));
+    const form = h("form", {}, h("section", { class: "wizard-panel" }, body), out, h("div", { class: "actions" }, back, h("button", { class: "primary", type: "submit", text: nextLabel || "Continue" })));
     form.addEventListener("submit", (ev) => {
       ev.preventDefault();
       const problem = next();
@@ -382,29 +396,45 @@ function viewWizard() {
       if (problem) { out.replaceChildren(msg("bad", problem)); return; }
       W.step++; render();
     });
-    show(h("p", { class: "muted small", text: W.step < 4 ? "Question " + (W.step + 1) + " of 4" : "Ready" }), dots,
-      h("h1", { text: title }), intro ? h("p", { class: "muted", text: intro }) : null, form);
-    const first = form.querySelector("input:not([type=radio])"); if (first) first.focus();
+    const heading = h("h1", { text: title, tabindex: "-1" });
+    show(h("p", { class: "muted small", text: "Set up your Bip Home · Step " + (W.step + 1) + " of " + steps.length }), dots,
+      heading, intro ? h("p", { class: "muted", text: intro }) : null, form);
+    heading.focus({ preventScroll: true });
   }
-  function stepEmail() {
+  function stepComputer() {
+    const problem = resourceProblem();
+    const resources = h("div", { class: "grid" },
+      h("div", { class: "stat" }, h("span", { text: "Memory" }), h("b", { text: mem ? mem + " GB" : "Unknown" })),
+      h("div", { class: "stat" }, h("span", { text: "Free storage" }), h("b", { text: disk ? disk + " GB" : "Unknown" })));
+    frame("Welcome to Bip Home", "Your own place for videos, photos and family memories. Let's get this computer ready.",
+      h("div", {}, resources,
+        problem ? msg("bad", problem) : msg(mem < 8 || disk < 50 ? "warn" : "ok",
+          mem < 8 || disk < 50 ? "The basic requirements are met. For both apps, we recommend 8 GB memory and at least 50 GB of free space, plus room for your media."
+          : "The basic memory and storage checks passed. Other checks will run during installation."),
+        h("p", { class: "hint", text: "Nothing has been installed by this screen. Your existing files are not deleted. The installation engine has already prepared the admin page." })),
+      () => resourceProblem(), "Get started");
+  }
+  function stepAccount() {
     const e = h("input", { type: "email", autocomplete: "email", value: W.email, required: true, placeholder: "you@example.org" });
-    frame("Your email", "It becomes your admin account (BipPic sign-in, passkeys). It stays on your server: it's never sent anywhere.",
-      field("Email", e), () => { W.email = e.value.trim(); return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(W.email) ? "" : "That doesn't look like an email."; });
-  }
-  function stepTz() {
     const list = h("datalist", { id: "tzs" }, TZ_LIST.map((z) => h("option", { value: z })));
     const t = h("input", { type: "text", list: "tzs", value: W.tz, autocomplete: "off", spellcheck: "false" });
-    frame("Your time zone", "For kids' bedtime, the night-time downloads, and the dates of your photos. This phone's own is proposed.",
-      h("div", {}, field("Time zone", t, "Examples: Europe/Paris, America/New_York, Africa/Algiers"), list),
-      () => { W.tz = t.value.trim(); return /^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+){1,2})$/.test(W.tz) ? "" : "Use a name like Europe/Paris."; });
+    frame("Your account", "Choose an email for your account on your own server. The time zone is suggested from this device.",
+      h("div", {}, field("Email", e),
+        h("details", {}, h("summary", { text: "Time zone: " + W.tz }), field("Time zone", t, "Used for photo dates, downloads and bedtime."), list)),
+      () => {
+        W.email = e.value.trim(); W.tz = t.value.trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(W.email)) return "Please enter a valid email address.";
+        try { new Intl.DateTimeFormat("en", { timeZone: W.tz }); } catch (_) { return "Choose a valid time zone, such as Europe/Paris."; }
+        return "";
+      });
   }
   function stepApps() {
     const low = (need) => (mem && mem < need ? "This computer has " + mem + " GB of memory: " + need + " GB or more is advised." : "");
-    frame("Which apps?", "You can't easily change this later, so pick what your family will use.",
+    frame("Make it yours", "Choose what your family wants to use. Bip Connect is included in the apps; you don't need a separate app.",
       choices("apps", [
         { value: "bipplay", icon: "play", title: "BipPlay", text: "Videos for the family, with a safer kids mode.", bullets: ["Needs 4 GB of memory (8 GB better)", low(4)].filter(Boolean) },
-        { value: "bippic", icon: "photo", title: "BipPic", text: "Your family photos at home (built on Immich), shared with the people you choose.", bullets: ["Needs 8 GB of memory and room for all your photos", low(6)].filter(Boolean) },
-        { value: "both", icon: "both", title: "Both", tag: "most families", text: "Videos and photos on the same server.", bullets: ["8 GB of memory or more", low(6)].filter(Boolean) },
+        { value: "bippic", icon: "photo", title: "BipPic", text: "Your family photos at home (built on Immich), shared with the people you choose.", bullets: ["Needs 8 GB of memory and room for all your photos", low(8)].filter(Boolean) },
+        { value: "both", icon: "both", title: "Both", tag: "most families", text: "Videos and photos on the same server.", bullets: ["8 GB of memory or more", low(8)].filter(Boolean) },
       ], W.apps, (v) => (W.apps = v)), () => "");
   }
   function stepAccess() {
@@ -427,7 +457,7 @@ function viewWizard() {
         field("Tunnel token", t, "Kept in your server's secrets, never shown again."),
         field("Cloudflare API token (optional)", a, "Lets bip-home add the addresses for you. Permissions: Account / Cloudflare Tunnel / Edit and Zone / DNS / Edit. Not stored.")));
     };
-    frame("How will your phones and TVs reach the server?", "You can add another way later, without reinstalling.",
+    frame("Where will you use Bip Home?", "Start with your home Wi-Fi. You can add remote access later without reinstalling.",
       h("div", {}, choices("access", [
         { value: "lan", icon: "wifi", title: "Home Wi-Fi only", tag: "Start here", text: "No domain or extra account needed.",
           bullets: ["Works only at home", "Needs recent apps (BipPlay 0.20.0+, BipPic 0.6.0+)", "BipPic: password sign-in, no passkeys or family invites"] },
@@ -446,26 +476,34 @@ function viewWizard() {
   }
   function stepReview() {
     const appsText = W.apps === "both" ? "BipPlay and BipPic" : APP_NAMES[W.apps];
-    frame("Ready to install", "",
+    frame("Ready to install", "Review your choices. Installation starts only when you press Install.",
       h("div", {},
         h("div", { class: "card" }, h("table", {},
           h("tr", {}, h("th", { text: "Email" }), h("td", { text: W.email })),
           h("tr", {}, h("th", { text: "Time zone" }), h("td", { text: W.tz })),
           h("tr", {}, h("th", { text: "Apps" }), h("td", { text: appsText })),
           h("tr", {}, h("th", { text: "Access" }), h("td", { text: MODE_NAMES[W.access] + (W.access === "domain" ? " (" + W.domain + ")" : "") })))),
-        h("p", { text: "The first install takes 5 to 20 minutes (it builds the apps on this computer). You can leave this page open, or close it and come back: it keeps going." }),
+        h("p", { text: "Bip Home will download and start your selected services. This may take several minutes or longer. You can close this page and come back." }),
+        W.access === "lan" ? msg("ok", "Local-first: no domain or extra account. You can configure private remote access later.") : null,
         W.access === "tailscale" ? msg("warn", "Halfway through, a \"Sign in to Tailscale\" button appears: tap it and sign in.") : null,
         W.apps !== "bipplay" && W.access !== "lan" ? msg("warn", "At the end, an \"Add my passkey\" button appears: it's how you'll sign in to BipPic.") : null),
-      () => { install(); return true; }, "Install");
+      () => { const problem = resourceProblem(); if (problem) return problem; install(); return true; }, "Install");
   }
   async function install() {
+    if (installing) return;
+    installing = true;
+    main.querySelectorAll("button").forEach((b) => b.disabled = true);
     try {
       const id = await startJob("setup", { email: W.email, tz: W.tz, apps: W.apps, access: W.access, domain: W.domain },
         W.access === "domain" ? { cf_tunnel_token: W.tunnel, cf_api_token: W.api } : {});
       W.tunnel = W.api = "";
       setupJob(id);
     } catch (e) {
-      if (e.busyJob) return setupJob(e.busyJob);
+      installing = false;
+      if (e.busyJob) {
+        const jobs = await api("/api/jobs").catch(() => ({ jobs: [] }));
+        if ((jobs.jobs || []).some((j) => j.id === e.busyJob && j.action === "setup")) return setupJob(e.busyJob);
+      }
       show(h("h1", { text: "Couldn't start" }), msg("bad", e.message), h("button", { class: "primary", text: "Back", onclick: () => { W.step = 4; render(); } }));
     }
   }
@@ -475,13 +513,17 @@ function viewWizard() {
 
 function setupJob(id) {
   tabsEl.hidden = true;
-  jobView(id, "Installing bip-home", {
+  jobView(id, "Installing your Bip Home", {
     okText: "All set!", failText: "The installation stopped.",
     onDone: async (st, result) => {
       await loadFacts().catch(() => {});
+      if (st.rc !== 0 || FACTS.done !== "1") {
+        result.replaceChildren(msg("warn", "Setup is not confirmed complete. Review the details before retrying."),
+          h("div", { class: "actions" }, h("button", { text: "Return to setup", onclick: boot })));
+        return;
+      }
       result.replaceChildren(...finalCards(st.emits),
-        h("div", { class: "actions" }, h("a", { class: "btn primary", href: "#status", text: "Open my admin page", onclick: () => setTimeout(boot, 0) })),
-        st.rc !== 0 ? h("div", { class: "actions" }, h("button", { text: "Try again", onclick: () => viewWizard() })) : null);
+        h("div", { class: "actions" }, h("a", { class: "btn primary", href: "#status", text: "Open my Bip Home", onclick: () => setTimeout(boot, 0) })));
     },
   });
 }
@@ -545,8 +587,8 @@ function tabStatus() {
     checks.replaceChildren(h("div", { class: "card" }, busyLine("Checking everything (bip doctor)...")));
     try {
       const st = await runQuick("doctor");
-      const ok = st.rc === 0;
-      checks.replaceChildren(msg(ok ? "ok" : "warn", ok ? "All good." : "Some things need attention: see \"What to do\" below."), checksView(st.log));
+      const ok = st.rc === 0 && !/^\s*\[!\]/m.test(st.log);
+      checks.replaceChildren(msg(ok ? "ok" : "warn", ok ? "Health check passed." : "Some things need attention. See the checks below."), checksView(st.log));
     } catch (e) { checks.replaceChildren(msg("bad", e.message)); }
   }
   show(h("h1", { text: "Your Bip Home" }),
@@ -556,6 +598,12 @@ function tabStatus() {
       h("div", { class: "actions" },
         h("a", { class: "btn primary", href: "#connect" }, icon("phone"), "Connect my device"),
         h("a", { class: "btn", href: "#invite" }, icon("user"), "Invite someone"))),
+    h("div", { class: "home-tiles", "aria-label": "Manage your home" },
+      [["connect", "phone", "Connect devices", "Phone or TV"], ["invite", "user", "Invite someone", "Family and friends"],
+       ["backups", "box", "Backups", "Protect your memories"], ["updates", "update", "Updates", "Keep your home current"],
+       ["access", "wifi", "Connections", "At home or away"], ["settings", "key", "Settings", "Privacy and administration"]]
+        .map(([target, glyph, title, description]) => h("a", { class: "home-tile", href: "#" + target }, icon(glyph, "tile-icon"),
+          h("b", { text: title }), h("span", { class: "muted small", text: description })))),
     h("div", { class: "grid" },
       h("div", { class: "stat" }, h("span", { text: "Apps" }), h("b", { text: apps })),
       h("div", { class: "stat" }, h("span", { text: "Access" }), h("b", { text: access })),

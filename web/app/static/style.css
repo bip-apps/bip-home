@@ -123,3 +123,17 @@ th { color: var(--muted); font-weight: 600; }
   background: var(--surface2); border-radius: 999px; padding: 3px 10px; }
 .route-state.set { color: #B4EDDD; background: #193B34; }
 @media (max-width: 480px) { .home-welcome { padding: 18px; } }
+
+/* Guided setup and action-first home: accessible, responsive, entirely local. */
+.setup-progress { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; list-style: none; padding: 0; margin: 18px 0 28px; }
+.setup-progress li { display: grid; justify-items: center; align-content: start; gap: 6px; color: var(--muted); font-size: .75rem; text-align: center; }
+.setup-progress li span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface2); font-weight: 700; }
+.setup-progress li.current { color: var(--text); }
+.setup-progress li.current span { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.setup-progress li.complete span { background: #193b34; color: #b4eddd; border-color: #436e63; }
+.wizard-panel { margin-top: 20px; }
+.home-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; margin: 20px 0; }
+.home-tile { display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--text); padding: 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); min-height: 125px; }
+.home-tile:hover { background: var(--surface2); border-color: #52766e; }
+.tile-icon { height: 31px; width: 31px; color: #8ae8d5; margin-bottom: 6px; }
+@media (max-width: 540px) { .home-tiles { grid-template-columns: repeat(2,minmax(0,1fr)); } .home-tile { padding: 14px; } .setup-progress li { font-size: .68rem; } }

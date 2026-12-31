@@ -5,7 +5,7 @@ only another way to run the `bip` command: everything it does, `bip` does too, w
 
 ## Using it
 
-- **First time**: the installer (`curl ... | bash`, or `bash install.sh --web`) prints a QR code and a one-time
+- **First time (legacy trusted-LAN mode)**: the installer (`bash install.sh --web`) prints a QR code and a one-time
   link like `http://192.168.1.20:8090/setup?token=...`. Open it on a phone or computer **on your home Wi-Fi**.
   You choose a password for the page, answer the four questions, press **Install**, and follow the buttons that
   appear (*Sign in to Tailscale*, *Add my passkey*, the Cloudflare addresses if you use your own domain).
@@ -21,6 +21,30 @@ only another way to run the `bip` command: everything it does, `bip` does too, w
 | `bip web` | starts the page if needed, prints its address and a new one-time sign-in link (24 hours) |
 | `bip web --reset-password` | forgot the password: removes it, signs everyone out, prints a link to choose a new one |
 | `bip web off` | stops the page and its helper (`bip web` turns it on again) |
+
+## A screen on your PC, not on the server
+
+The admin interface is a web application; a desktop session is not required on the server.
+
+- **Linux PC with a screen:** download the installer from the official project page, inspect it, then run
+  `bash install.sh --local-web`. Open its one-time link in the browser on that PC. The page binds to
+  127.0.0.1, not the home network. The app services still use their selected connection modes.
+- **Headless Linux server:** same option, from a normal authenticated SSH session. If SSH is already
+  set up, open a second terminal on the user's PC and use
+  `ssh -N -L 127.0.0.1:8090:127.0.0.1:8090 USER@SERVER` (replace USER and SERVER; use the actual admin
+  port if it differs). Open the printed loopback link in a browser on that PC. SSH encrypts the connection.
+  Do not expose SSH publicly just for this purpose.
+- **Switching an existing installation:** `sudo bip web --local-only` makes this mode persistent,
+  including after refresh and updates. It may recreate the admin container and sign out sessions; do not
+  switch while an install or another admin job is active. `sudo bip web --trusted-lan` explicitly restores
+  the legacy LAN binding. LAN HTTP does not protect passwords from network observers.
+- **Preconfigured Bip box:** a no-terminal phone setup is the intended consumer experience. The existing
+  setup-code page is legacy LAN HTTP: it is not the final secure consumer onboarding flow. A trusted
+  encrypted bootstrap for phones is a release prerequisite, not solved by this UI change.
+
+The browser wizard shows measured memory and free space before app selection, recommends local-only
+app access, suggests the browser time zone, and requires an explicit Install confirmation.
+Technical details remain accessible; dashboard tiles lead to existing working admin features.
 
 ## How it works
 
@@ -93,7 +117,7 @@ remove an access, start an update, make an invite), but can't run other programs
 
 **Honest limits**
 
-- The page is **plain HTTP** on your home network: a self-signed HTTPS certificate would show frightening browser
+- The legacy LAN page is **plain HTTP** on your home network: a self-signed HTTPS certificate would show frightening browser
   warnings. Someone able to read your Wi-Fi traffic could read the page (Wi-Fi with WPA2/WPA3 encrypts it per
   device). Use it on a network you trust and a password you don't use elsewhere.
 - The helper runs as root, like `bip` itself: the security relies on its short list of actions and checks. Read
