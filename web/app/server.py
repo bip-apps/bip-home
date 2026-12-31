@@ -20,6 +20,7 @@ import collections
 import hashlib
 import hmac
 import http.server
+import ipaddress
 import json
 import os
 import secrets
@@ -268,6 +269,97 @@ def parse_emits(text):
     return out
 
 
+
+# The connection catalog is intentionally admin-only and contains configured routes,
+# not proof of reachability or permission to use them. Never return helper output,
+# user info, secrets, passkeys, or pairing links here.
+CONNECT_APPS = ("bipplay", "bippic")
+CONNECT_MODES = ("lan", "tailscale", "domain")
+CONNECT_LAN = tuple(ipaddress.ip_network(n) for n in (
+    "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+DNS_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+
+
+def safe_connect_url(value, mode):
+    # Reject credentials, whitespace, query strings, fragments, and non-root
+    # paths: these are service origins, not invitations or arbitrary links.
+    if not isinstance(value, str) or not value.isascii() or len(value) > 300:
+        return None
+    if any(c.isspace() or ord(c) < 32 or c == "\\" for c in value):
+        return None
+    try:
+        u = urllib.parse.urlsplit(value)
+        host = u.hostname
+        if (u.scheme != "https" or not host or u.username is not None or
+                u.password is not None or u.path not in ("", "/") or
+                "?" in value or "#" in value):
+            return None
+        port = u.port
+        if port is not None and not 1 <= port <= 65535:
+            return None
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if mode == "lan":
+            if ip is None or not any(ip in network for network in CONNECT_LAN if ip.version == network.version):
+                return None
+        else:
+            if ip is not None or len(host) > 253:
+                return None
+            labels = host.split(".")
+            if len(labels) < 2 or not all(DNS_LABEL.fullmatch(x) for x in labels):
+                return None
+            if mode == "tailscale" and not host.endswith(".ts.net"):
+                return None
+            if mode == "domain" and (host.endswith((".ts.net", ".local", ".localhost", ".internal")) or labels[-1].isdigit()):
+                return None
+            if mode not in ("tailscale", "domain"):
+                return None
+        origin_host = "[" + host + "]" if ip is not None and ip.version == 6 else host
+        return "https://" + origin_host + (":" + str(port) if port and port != 443 else "")
+    except (ValueError, UnicodeError):
+        return None
+
+
+def connect_plan(emits):
+    def last(key):
+        values = emits.get(key) or [""]
+        return values[-1]
+    apps = [a for a in CONNECT_APPS if a in last("apps").split()]
+    modes = [m for m in CONNECT_MODES if m in last("access").split()]
+    ready = last("done") == "1"
+    routes = {}
+    if ready:
+        for entry in emits.get("address", []):
+            parts = entry.split()
+            if len(parts) != 3:
+                continue
+            app, mode, raw = parts
+            if app not in apps or mode not in modes:
+                continue
+            url = safe_connect_url(raw, mode)
+            if url is not None:
+                routes.setdefault((app, mode), set()).add(url)
+    services = []
+    for app in apps:
+        choices = []
+        for mode in modes:
+            candidates = routes.get((app, mode), set())
+            # Ambiguous same-mode routes are not safe automatic suggestions.
+            if len(candidates) != 1:
+                continue
+            choices.append({
+                "mode": mode, "origin": next(iter(candidates)),
+                "trust": "invite_certificate_pin" if mode == "lan" else "verified_https",
+                "requiresPairing": True, "availability": "configured",
+            })
+        services.append({"app": app, "routes": choices,
+                         "preferredMode": choices[0]["mode"] if choices else None})
+    return {"schema": "bip-connect/catalog-v1", "setupComplete": ready,
+            "routeOrder": list(CONNECT_MODES), "services": services,
+            "automaticDiscovery": False, "automaticReconnect": False}
+
 def qr_svg(text):
     try:
         p = subprocess.run(["qrencode", "-t", "SVG", "-m", "2", "-l", "M", "-o", "-"], input=text.encode(),
@@ -388,6 +480,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.err(403, "Choose your admin password first.")
         if path == "/api/facts":
             return self.api_facts()
+        if path == "/api/connect":
+            return self.api_connect()
         if path == "/api/jobs":
             return self.relay({"op": "jobs"})
         if path == "/api/job":
@@ -433,6 +527,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def api_facts(self):
         return self.api_call("facts")
+
+    def api_connect(self):
+        try:
+            r = helper({"op": "call", "action": "facts"})
+        except HelperDown:
+            return self.err(503, "The Bip Home helper is unavailable.")
+        if not r.get("ok") or r.get("rc") != 0:
+            return self.err(502, "Could not read the connection settings.")
+        return self.send(200, connect_plan(parse_emits(r.get("out", ""))))
 
     # --- POST ---
     def do_POST(self):

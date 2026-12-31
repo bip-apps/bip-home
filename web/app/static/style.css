@@ -104,3 +104,22 @@ td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 th { color: var(--muted); font-weight: 600; }
 .secret { font-family: ui-monospace, Menlo, Consolas, monospace; background: var(--bg); padding: 10px 12px; border-radius: 10px; border: 1px dashed var(--warn); overflow-wrap: anywhere; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+
+/* Bip Home: action-first dashboard and readable connection cards. */
+.home-welcome {
+  background: linear-gradient(130deg, #172D3D, #132A2C);
+  border: 1px solid #34545C; border-radius: 20px; padding: 24px;
+  margin: 16px 0 20px;
+}
+.home-welcome .row { color: #B4EDDD; font-size: 1.1rem; }
+.home-welcome p { color: #DCE9E7; }
+.connection-card h2 { margin-top: 0; }
+.connection-option { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.connection-option:last-of-type { border-bottom: none; }
+.connection-option .row { gap: 8px; }
+.connection-option p { margin: 5px 0 0; }
+.route-state { margin-left: auto; font-size: .8rem; color: var(--muted);
+  background: var(--surface2); border-radius: 999px; padding: 3px 10px; }
+.route-state.set { color: #B4EDDD; background: #193B34; }
+@media (max-width: 480px) { .home-welcome { padding: 18px; } }

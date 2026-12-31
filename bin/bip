@@ -28,6 +28,8 @@ bip-home $BIP_VERSION - your BipPlay / BipPic home server
   bip web                      the admin page in your browser: its address + a one-time sign-in link
   bip web --reset-password     forgot the admin page's password | bip web off: turn the page off
   bip info                     addresses, and how to connect phones and TVs
+  bip connect catalog          local-first connection catalog (read-only JSON)
+  bip connect discovery-plan   local DNS-SD record preview (not published)
   bip pair [lan|tailscale|domain]   QR code + 8-letter code to connect your own phone/TV to BipPlay
   bip invite [circle|bipplay|bippic] [--adult NAME | --kid NAME --age N] [--mode lan|tailscale|domain]
                                QR code for a new person in your circle (their own profile/account);
@@ -336,6 +338,14 @@ case "$cmd" in
       web) cmd_web "$@" ;;
       box) cmd_box "$@" ;;
       info) cmd_info "$@" ;;
+      connect)
+        require_installed
+        case "${1:-catalog}" in
+          catalog|discovery-plan)
+            web_facts | python3 "$BIP_APP_DIR/web/app/connect_cli.py" "${1:-catalog}" ;;
+          *) die "Usage: bip connect [catalog|discovery-plan]" ;;
+        esac ;;
+
       pair) require_installed; cmd_pair "$@" ;;
       invite) require_installed; cmd_invite "$@" ;;
       passkey) require_installed; cmd_passkey ;;

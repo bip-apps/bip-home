@@ -515,7 +515,7 @@ function bippicCard(qr, url) {
 // ---------------------------------------------------------------------------------------------
 // Admin page
 // ---------------------------------------------------------------------------------------------
-const TABS = [["status", "Status"], ["invite", "Invite someone"], ["connect", "Connect a device"], ["backups", "Backups"],
+const TABS = [["status", "Home"], ["invite", "Invite someone"], ["connect", "Bip Connect"], ["backups", "Backups"],
   ["updates", "Updates"], ["access", "Access"], ["settings", "Settings"]];
 
 function renderTabs(cur) {
@@ -529,7 +529,7 @@ async function route() {
   const t = known ? tab : "status";
   renderTabs(t);
   try {
-    ({ status: tabStatus, invite: tabInvite, connect: tabConnect, backups: tabBackups, updates: tabUpdates,
+    await ({ status: tabStatus, invite: tabInvite, connect: tabConnect, backups: tabBackups, updates: tabUpdates,
       access: tabAccess, settings: tabSettings })[t]();
   } catch (e) { show(msg("bad", e.message)); }
 }
@@ -549,7 +549,13 @@ function tabStatus() {
       checks.replaceChildren(msg(ok ? "ok" : "warn", ok ? "All good." : "Some things need attention: see \"What to do\" below."), checksView(st.log));
     } catch (e) { checks.replaceChildren(msg("bad", e.message)); }
   }
-  show(h("h1", { text: "Your server" }),
+  show(h("h1", { text: "Your Bip Home" }),
+    h("section", { class: "home-welcome" },
+      h("div", { class: "row" }, icon("box"), h("b", { text: "Your private media hub" })),
+      h("p", { text: "Connect your phone or TV, or invite someone into your home." }),
+      h("div", { class: "actions" },
+        h("a", { class: "btn primary", href: "#connect" }, icon("phone"), "Connect my device"),
+        h("a", { class: "btn", href: "#invite" }, icon("user"), "Invite someone"))),
     h("div", { class: "grid" },
       h("div", { class: "stat" }, h("span", { text: "Apps" }), h("b", { text: apps })),
       h("div", { class: "stat" }, h("span", { text: "Access" }), h("b", { text: access })),
@@ -632,14 +638,39 @@ function tabInvite() {
   renderKid();
 }
 
-function tabConnect() {
+async function tabConnect() {
+  show(h("h1", { text: "Bip Connect" }), busyLine("Reading connection settings…"));
+  const plan = await api("/api/connect");
+  if (location.hash !== "#connect") return;
   const out = h("div");
-  const modes = (FACTS.access || "").split(" ").filter(Boolean);
-  const modeSel = h("select", {}, h("option", { value: "", text: "The best one I have" }), modes.map((m) => h("option", { value: m, text: MODE_NAMES[m] })));
-  const parts = [h("h1", { text: "Connect a device" }),
-    h("p", { class: "muted", text: "Your own phones and TVs, with full access (the household's key). For another person, use Invite someone." })];
+  const play = plan.services.find((s) => s.app === "bipplay");
+  const modes = (play?.routes || []).map((r) => r.mode);
+  const names = { lan: "At home · Wi-Fi", tailscale: "Away · Tailscale", domain: "Away · My domain" };
+  const modeSel = h("select", {}, modes.map((m) => h("option", { value: m, text: names[m] })));
+  const networkCards = plan.routeOrder.map((mode) => {
+    const configured = plan.services.filter((s) => s.routes.some((r) => r.mode === mode));
+    const descriptions = {
+      lan: "Recommended at home. No account or domain needed.",
+      tailscale: "Private access away from home. Tailscale must be connected.",
+      domain: "Optional access through your own verified HTTPS address."
+    };
+    return h("div", { class: "connection-option" },
+      h("div", { class: "row" }, icon(MODE_ICONS[mode]), h("b", { text: names[mode] }),
+        h("span", { class: "route-state " + (configured.length ? "set" : ""), text: configured.length ? "Configured" : "Not configured" })),
+      h("p", { class: "muted small", text: descriptions[mode] }),
+      configured.length ? h("p", { class: "small", text: configured.map((s) => APP_NAMES[s.app]).join(" · ") }) : null);
+  });
+  const parts = [h("h1", { text: "Bip Connect" }),
+    h("p", { class: "muted", text: "Connect your phone or TV to your Bip Home. Start with home Wi-Fi, then use remote access when needed." }),
+    h("section", { class: "card connection-card" }, h("h2", { text: "Connection options" }), networkCards,
+      h("p", { class: "hint", text: "Configured does not mean reachable. The apps still verify your server and require approval. Automatic discovery and fallback are not enabled in this build." }),
+      h("a", { class: "btn wide", href: "#access" }, "Manage access")),
+    h("section", { class: "card" },
+      h("h2", { text: "Connect your own device" }),
+      h("p", { class: "muted", text: "The existing pairing code gives full household access. Only use it on a trusted device you own." }),
+      h("a", { class: "btn wide", href: "#invite" }, "Invite another person instead"))];
   if (has(FACTS.apps, "bipplay")) {
-    const btn = h("button", { class: "primary wide", type: "button", text: "Make a BipPlay code" });
+    const btn = h("button", { class: "primary wide", type: "button", text: "Make a BipPlay code", disabled: !modes.length });
     btn.addEventListener("click", async () => {
       out.replaceChildren(h("div", { class: "card" }, busyLine("Making a code...")));
       try {
@@ -648,7 +679,7 @@ function tabConnect() {
         out.replaceChildren(pairCard(st.emits));
       } catch (e) { out.replaceChildren(msg("bad", e.message)); }
     });
-    parts.push(h("div", { class: "card" }, h("h2", {}, icon("play"), " BipPlay"), modes.length > 1 ? field("Through", modeSel) : null, h("div", { class: "actions" }, btn)));
+    parts.push(h("div", { class: "card" }, h("h2", {}, icon("play"), " BipPlay"), modes.length ? field("Where is your device?", modeSel) : msg("warn", "No valid BipPlay connection is configured. Open Manage access first."), h("div", { class: "actions" }, btn)));
   }
   parts.push(out);
   if (has(FACTS.apps, "bippic") && FACTS.bippic_qr) parts.push(bippicCard(FACTS.bippic_qr, FACTS.bippic_url));
