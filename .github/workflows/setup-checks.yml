@@ -33,6 +33,9 @@ jobs:
           test ! -e "$out/control/postinst"
           test ! -e "$out/control/prerm"
           test ! -e "$out/control/postrm"
+          # The package also works without GUI dependencies or any display.
+          env -u DISPLAY -u WAYLAND_DISPLAY python3 "$out/root/usr/bin/bip-home-headless" --help
+          env -u DISPLAY -u WAYLAND_DISPLAY python3 "$out/root/usr/bin/bip-home-headless" --check
           # Open the shipped launcher without invoking Polkit or installing anything.
           xvfb-run -a python3 "$out/root/usr/bin/bip-home-setup" --smoke
           test ! -e /opt/bip-home

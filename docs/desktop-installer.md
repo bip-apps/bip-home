@@ -50,8 +50,8 @@ If the network blocks direct access, finish on the computer. No router or
 firewall opening is performed; the direct pilot does not support Tailscale,
 public IPv4, IPv6 or network changes during pairing.
 
-Headless computers still need trusted local preparation or a preconfigured
-Bip Home Box image. The advanced SSH path uses existing SSH authentication.
+For a computer with no screen, use the matching [terminal-only headless setup](headless-installer.md).
+A new computer without an OS or trusted administrator access needs a prepared installation image. The advanced SSH path uses existing SSH authentication.
 This is not a Windows installer. Approve the OS administrator prompt on the
 computer itself; do not send administrator passwords to the phone.
 

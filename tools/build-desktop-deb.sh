@@ -14,6 +14,8 @@ git archive --format=tar "$rev" desktop install.sh bin lib web VERSION LICENSE |
 src="$work/source"; pkg="$work/pkg"
 install -d -m 755 "$pkg/usr/bin" "$pkg/usr/lib/bip-home-setup/payload" "$pkg/usr/share/applications" "$pkg/usr/share/polkit-1/actions" "$pkg/usr/share/icons/hicolor/scalable/apps" "$pkg/usr/share/doc/bip-home-setup"
 install -m 755 "$src/desktop/launcher.py" "$pkg/usr/bin/bip-home-setup"
+install -m 755 "$src/desktop/headless.py" "$pkg/usr/bin/bip-home-headless"
+install -m 644 "$src/desktop/setup_common.py" "$pkg/usr/lib/bip-home-setup/setup_common.py"
 for file in prepare prepare-root; do install -m 755 "$src/desktop/$file" "$pkg/usr/lib/bip-home-setup/$file"; done
 install -m 644 "$src/desktop/dependencies.sh" "$pkg/usr/lib/bip-home-setup/dependencies.sh"
 install -m 644 "$src/desktop/lan_pairing.py" "$pkg/usr/lib/bip-home-setup/lan_pairing.py"
@@ -33,9 +35,10 @@ Section: net
 Priority: optional
 Architecture: all
 Maintainer: Bip Labs <maintainers@bip-apps.invalid>
-Depends: python3, python3-tk, pkexec, qrencode, xdg-utils, git, curl, openssl, iproute2, ca-certificates, util-linux
-Description: Bip Home graphical setup (development pilot)
- Prepare a new Bip Home on a supported Debian or Ubuntu desktop.
+Depends: python3, sudo, qrencode, git, curl, openssl, iproute2, ca-certificates, util-linux
+Recommends: python3-tk, pkexec, xdg-utils
+Description: Bip Home graphical and terminal setup (development pilot)
+ Prepare a new Bip Home on a supported Debian or Ubuntu computer.
  Local setup is authorized by an administrator only after launching the app.
  No package maintainer scripts, SSH server installation, or automatic service setup.
 CONTROL

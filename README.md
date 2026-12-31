@@ -12,6 +12,14 @@ questions, installs everything, and ends with a QR code to scan with your phone.
 > first, run it at your own risk, and keep your own backups.
 > [Legal notice](LEGAL.md) · [Privacy](#privacy) · [Security](SECURITY.md) · [License (MIT)](LICENSE)
 
+## Phone-led setup (development preview)
+
+The new, locally authorized installer supports both a [graphical Linux
+desktop](docs/desktop-installer.md) and a [headless Linux
+server](docs/headless-installer.md). Both use the same temporary encrypted QR
+connection in matching development BipPlay/BipPic apps. The signed public
+release and clean-machine acceptance are pending.
+
 ## Easiest way: set up in your browser
 
 ### Check before installing
