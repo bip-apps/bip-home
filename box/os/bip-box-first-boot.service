@@ -1,0 +1,28 @@
+[Unit]
+Description=Bip Box explicitly pre-authorized ownership window (development)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/var/lib/bip-box/arm.json
+ConditionPathExists=/var/lib/bip-box/device/state.json
+
+[Service]
+Type=simple
+User=bipbox
+Group=bipbox
+ExecStart=/usr/bin/python3 /opt/bip-os/first_boot.py start
+Restart=no
+RuntimeMaxSec=900
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+ReadWritePaths=/var/lib/bip-box
+
+[Install]
+WantedBy=multi-user.target
