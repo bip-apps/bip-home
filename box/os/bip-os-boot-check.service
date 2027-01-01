@@ -1,0 +1,17 @@
+[Unit]
+Description=Bip OS read-only development VM acceptance
+After=local-fs.target
+ConditionPathExists=/opt/bip-os/build.json
+
+[Service]
+Type=oneshot
+ExecStart=/opt/bip-os/boot-check.sh
+StandardOutput=journal+console
+StandardError=journal+console
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

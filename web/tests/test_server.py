@@ -125,7 +125,7 @@ class ServerTest(unittest.TestCase):
     def test_index_and_security_headers(self):
         r, _, data = self.req("GET", "/")
         self.assertEqual(r.status, 200)
-        self.assertIn(b"bip-home", data)
+        self.assertIn(b"Bip Home", data)
         self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy"))
         self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
         r, _, _ = self.req("GET", "/static/app.js")
@@ -139,12 +139,65 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(r.status, 421)
 
     def test_routes_need_session(self):
-        for p in ("/api/facts", "/api/jobs", "/api/job?id=x", "/api/backups", "/qr?d=x"):
+        for p in ("/api/facts", "/api/connect", "/api/jobs", "/api/job?id=x", "/api/backups", "/qr?d=x"):
             r, _, _ = self.req("GET", p)
             self.assertEqual(r.status, 401, p)
         r, _, _ = self.req("POST", "/api/run", {"action": "doctor"})
         self.assertEqual(r.status, 401)
         self.assertEqual(self.fake.calls, [])
+
+
+    def test_connect_catalog_admin_only_and_no_secrets(self):
+        self.sign_in_with_token()
+        r, _, _ = self.req("GET", "/api/connect")
+        self.assertEqual(r.status, 403)
+        self.req("POST", "/api/password", {"new": "a long enough password"})
+        original = self.fake
+        def catalog_helper(req, timeout=150):
+            if req.get("action") == "facts":
+                return {"ok": True, "rc": 0, "out": (
+                    "::bip:: done=1\n::bip:: apps=bipplay bippic\n"
+                    "::bip:: access=domain tailscale lan\n"
+                    "::bip:: address=bipplay domain https://play.example.org\n"
+                    "::bip:: address=bipplay tailscale https://home.tail123.ts.net:8443\n"
+                    "::bip:: address=bipplay lan https://192.168.1.10:7443\n"
+                    "::bip:: address=bippic lan https://192.168.1.10:7444\n"
+                    "::bip:: email=private@example.org\n::bip:: bippic_qr=secret-qr\n")}
+            return original(req, timeout)
+        server.helper = catalog_helper
+        r, body, data = self.req("GET", "/api/connect")
+        self.assertEqual(r.status, 200)
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        self.assertEqual(body["routeOrder"], ["lan", "tailscale", "domain"])
+        self.assertEqual(body["services"][0]["preferredMode"], "lan")
+        self.assertEqual([x["mode"] for x in body["services"][0]["routes"]], ["lan", "tailscale", "domain"])
+        self.assertEqual(body["services"][0]["routes"][0]["trust"], "invite_certificate_pin")
+        self.assertTrue(all(x["requiresPairing"] for x in body["services"][0]["routes"]))
+        self.assertNotIn(b"private@example.org", data)
+        self.assertNotIn(b"secret-qr", data)
+        self.assertFalse(body["automaticDiscovery"])
+        self.assertFalse(body["automaticReconnect"])
+
+    def test_connect_catalog_rejects_invalid_or_ambiguous_routes(self):
+        for raw, mode in [
+            ("http://192.168.1.2", "lan"),
+            ("https://8.8.8.8", "lan"),
+            ("https://user:secret@192.168.1.2", "lan"),
+            ("https://192.168.1.2?code=secret", "lan"),
+            ("https://192.168.1.2#secret", "lan"),
+            ("https://home.tail123.ts.net.example.org", "tailscale"),
+            ("https://home.tail123.ts.net/secret", "tailscale"),
+            ("https://home.local", "domain"),
+            ("https://home.tail123.ts.net", "domain"),
+            ("https://home.example.org:99999", "domain"),
+            ("https://home.example.org", "unknown"),
+        ]:
+            self.assertIsNone(server.safe_connect_url(raw, mode), (raw, mode))
+        self.assertEqual(server.safe_connect_url("https://[fd00::1]:7443/", "lan"), "https://[fd00::1]:7443")
+        data = server.connect_plan({"done":["1"],"apps":["bipplay"],"access":["lan"],"address":[
+            "bipplay lan https://10.0.0.2:7443", "bipplay lan https://10.0.0.3:7443",
+            "bipplay domain https://example.org", "bippic lan https://10.0.0.2:7444"]})
+        self.assertEqual(data["services"], [{"app":"bipplay","routes":[],"preferredMode":None}])
 
     def test_token_is_one_time(self):
         self.make_token()

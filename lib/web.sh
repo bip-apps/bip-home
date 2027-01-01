@@ -23,6 +23,8 @@ web_addr_ok() {
 }
 
 web_bind() {
+  # Explicit local-only mode survives setup, helper restarts and updates.
+  if [ -f "$(web_dir)/.local-only" ]; then printf '%s' 127.0.0.1; return 0; fi
   local ip="${CONF_WEB_BIND:-}"
   [ -n "$ip" ] || ip="$(lan_ip_detect)"
   printf '%s' "$ip"
@@ -31,8 +33,8 @@ web_bind() {
 web_hosts() { # addresses the browser may use (Host header check: stops DNS-rebinding tricks)
   local bind="$1" port="$2" host
   host="$(hostname -s 2>/dev/null | tr '[:upper:]' '[:lower:]')"; host="${host:-bip-home}"
+  if [ "$bind" = 127.0.0.1 ]; then printf '%s:%s,localhost:%s' "$bind" "$port" "$port"; return 0; fi
   printf '%s:%s,%s.local:%s,%s:%s' "$bind" "$port" "$host" "$port" "$host" "$port"
-  [ "$bind" = 127.0.0.1 ] && printf ',localhost:%s' "$port"
   return 0
 }
 
@@ -142,7 +144,7 @@ web_store_token() { # <ttl seconds>   (token on stdin)
 # A one-time sign-in link (24 hours).
 web_new_token() { # -> prints the token
   local tok; tok="$(gen_hex 24)"
-  printf '%s' "$tok" | web_store_token 86400
+  printf '%s' "$tok" | web_store_token "${1:-86400}"
   printf '%s' "$tok"
 }
 
@@ -151,7 +153,7 @@ web_up() {
   web_runner_up
   web_container_up
   # Migration: installs made before the admin page existed.
-  if [ -n "$CONF_APPS" ] && [ -f "$BIP_HOME/docker-compose.yml" ] && [ ! -f "$BIP_HOME/.setup-done" ]; then touch "$BIP_HOME/.setup-done"; fi
+  if [ -n "$CONF_APPS" ] && [ -f "$BIP_HOME/docker-compose.yml" ] && [ ! -f "$BIP_HOME/.setup-done" ] && [ ! -f "$BIP_HOME/.phone-prepared" ]; then touch "$BIP_HOME/.setup-done"; fi
   return 0
 }
 
@@ -160,6 +162,16 @@ web_print_link() { # token [first]
   bind="$(web_bind)"; port="${CONF_WEB_PORT:-8090}"
   link="http://$bind:$port/setup?token=$1"
   host="$(hostname -s 2>/dev/null || echo bip-home)"
+  if [ "$bind" = 127.0.0.1 ]; then
+    step "Open Bip Home on this computer"
+    say "  Open the following one-time link in your browser on the server:"
+    say "  ${C_B}$link${C_0}"
+    say "  For a headless server, use an existing SSH connection with local port forwarding:"
+    say "    ssh -N -L 127.0.0.1:$port:127.0.0.1:$port USER@SERVER"
+    say "  Then open the same link in the browser on your PC."
+    say "  The admin page is not published to your home network in this mode."
+    return 0
+  fi
   if [ "${2:-}" = first ]; then
     step "Finish in your browser"
     say "  On a phone or computer connected to your ${C_B}home Wi-Fi${C_0}, scan this code or open the link:"
@@ -243,18 +255,33 @@ web_facts() {
   return 0
 }
 
+# The new local wizard relies on Docker's loopback publication boundary.
+web_local_engine_safe() {
+  local engine
+  [ -z "${DOCKER_HOST:-}" ] && [ -z "${DOCKER_CONTEXT:-}" ] && [ -z "${DOCKER_CONFIG:-}" ] || die "Clear Docker connection overrides."
+  [ "$(docker context show)" = default ] && [ "$(docker context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock ] || die "Choose the local Docker daemon."
+  engine="$(docker version --format '{{.Server.Version}}')" || die "Cannot verify Docker Engine."
+  [[ "$engine" =~ ^([0-9]+)\. ]] && ((10#${BASH_REMATCH[1]} >= 28)) || die "Docker Engine 28+ is required for the local-only wizard."
+}
+
 cmd_web() {
-  local reset=0 first=0 link=1
+  local reset=0 first=0 link=1 local_only=0 trusted_lan=0 phone_setup=0 desktop_setup=0
   while [ $# -gt 0 ]; do
     case "$1" in
       facts) web_facts; return 0 ;;
       off|stop) web_off; return 0 ;;
       --reset-password) reset=1 ;;
+      --local-only) local_only=1 ;;
+      --trusted-lan) trusted_lan=1 ;;
       --first-run) first=1 ;;
+      --phone-setup) phone_setup=1 ;;
+      --desktop-setup) desktop_setup=1 ;;
       --no-link) link=0 ;;     # start the page without making a sign-in link (unattended installs)
       -h|--help|help)
         say "Usage: bip web                     the admin page's address and a new one-time sign-in link"
         say "       bip web --reset-password    forgot the page's password: sign in with the link, choose a new one"
+        say "       bip web --local-only        bind to this computer only (or existing SSH tunnel)"
+        say "       bip web --trusted-lan       explicitly allow the legacy HTTP home-network admin page"
         say "       bip web off                 turn the admin page off (bip web turns it on again)"
         return 0 ;;
       *) die "Usage: bip web [--reset-password | off]" ;;
@@ -262,6 +289,27 @@ cmd_web() {
     shift
   done
   [ "$(id -u)" = 0 ] || [ "${BIP_ALLOW_USER:-0}" = 1 ] || die "Run it with sudo: sudo bip web"
+  [ "$local_only" = 0 ] || [ "$trusted_lan" = 0 ] || die "Choose --local-only or --trusted-lan, not both."
+  if [ "$desktop_setup" = 1 ]; then
+    [ "$local_only" = 1 ] && [ "$first" = 1 ] && [ "$link" = 1 ] && [ "$reset" = 0 ] && [ "$phone_setup" = 0 ] || die "Desktop preparation requires fresh local-only setup."
+    [ -f "$BIP_HOME/.phone-prepared" ] && [ ! -e "$BIP_HOME/.setup-done" ] || die "No incomplete graphical setup."
+    [ "${CONF_WEB_PORT:-8090}" = 8090 ] || die "Desktop wizard needs the standard local-only port."
+  fi
+  if [ "$phone_setup" = 1 ]; then
+    [ "$local_only" = 1 ] && [ "$first" = 1 ] && [ "$link" = 1 ] && [ "$reset" = 0 ] || die "Phone preparation requires fresh local-only setup."
+    [ -f "$BIP_HOME/.phone-prepared" ] && [ ! -e "$BIP_HOME/.setup-done" ] || die "No incomplete phone-authorized setup."
+    [[ "${BIP_PHONE_IDENTITY:-}" =~ ^biphome-ssh:v1:[0-9.]{7,15}:[0-9]{1,5}:SHA256:[A-Za-z0-9+/]{43}$ ]] || die "Invalid local phone identity."
+    [ "${CONF_WEB_PORT:-8090}" = 8090 ] || die "Phone wizard needs the standard local-only port."
+  fi
+  if [ "$desktop_setup" = 1 ] || [ "$phone_setup" = 1 ]; then web_local_engine_safe; fi
+  if [ "$local_only" = 1 ]; then
+    mkdir -p "$(web_dir)"
+    touch "$(web_dir)/.local-only"
+    chmod 600 "$(web_dir)/.local-only"
+  elif [ "$trusted_lan" = 1 ]; then
+    warn "This legacy home-network admin page uses HTTP. Use local-only or an encrypted SSH tunnel for sensitive administration."
+    rm -f "$(web_dir)/.local-only"
+  fi
   rm -f "$(web_dir)/.off"
   web_up
   if [ "$reset" = 1 ]; then
@@ -270,8 +318,25 @@ cmd_web() {
     ok "The admin password was removed: open the link below and choose a new one."
   fi
   if [ "$link" = 0 ]; then
-    ok "The admin page is on: http://$(web_bind):${CONF_WEB_PORT:-8090} (on your home network)."
+    ok "The admin page is on: http://$(web_bind):${CONF_WEB_PORT:-8090} (local-only if bound to 127.0.0.1)."
     say "  First sign-in: on the server, ${C_B}sudo bip web${C_0} prints a one-time link."
+    return 0
+  fi
+  if [ "$desktop_setup" = 1 ]; then
+    local desktop_token
+    desktop_token="$(web_new_token 600)"
+    printf 'BIP_DESKTOP_URL=http://127.0.0.1:8090/setup?token=%s\n' "$desktop_token"
+    return 0
+  fi
+  if [ "$phone_setup" = 1 ]; then
+    local phone_token phone_code
+    phone_token="$(web_new_token 600)"
+    phone_code="biphome-web:v1:${BIP_PHONE_IDENTITY#biphome-ssh:v1:}:$phone_token"
+    say "Scan this private, one-time code in BipPlay or BipPic > Set up a new Bip Home."
+    say "The wizard is bound to 127.0.0.1; the phone connects through verified SSH."
+    say "This setup code is secret, expires in 10 minutes, and works once."
+    show_qr "$phone_code"
+    say "$phone_code"
     return 0
   fi
   if [ "$first" = 1 ]; then web_print_link "$(web_new_token)" first; else web_print_link "$(web_new_token)"; fi

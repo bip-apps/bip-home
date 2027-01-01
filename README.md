@@ -12,7 +12,42 @@ questions, installs everything, and ends with a QR code to scan with your phone.
 > first, run it at your own risk, and keep your own backups.
 > [Legal notice](LEGAL.md) · [Privacy](#privacy) · [Security](SECURITY.md) · [License (MIT)](LICENSE)
 
+## Bip OS and Bip Home Box (development)
+
+Bip OS is the proposed appliance-oriented Linux image for a dedicated
+Bip Home Box. A unique per-unit ownership claim core is under development.
+See the [Bip OS architecture, enrollment and release gates](docs/bip-os.md).
+No bootable Bip OS image or zero-touch setup is released yet. Use the
+existing software-installation paths below for supported Linux computers.
+
+## Phone-led setup (development preview)
+
+The new, locally authorized installer supports both a [graphical Linux
+desktop](docs/desktop-installer.md) and a [headless Linux
+server](docs/headless-installer.md). Both use the same temporary encrypted QR
+connection in matching development BipPlay/BipPic apps. The signed public
+release and clean-machine acceptance are pending.
+
 ## Easiest way: set up in your browser
+
+### Check before installing
+
+Download and inspect the installer first. Run its read-only compatibility
+report (no sudo, packages, files, or server changes):
+
+\`\`\`bash
+curl -fsSL -o install.sh https://raw.githubusercontent.com/bip-apps/bip-home/main/install.sh
+less install.sh
+bash install.sh --check
+bash install.sh --web
+\`\`\`
+
+The report checks memory, free storage, potentially occupied ports and existing
+Bip Home configuration. Resolve warnings before installing. Select Home Wi-Fi
+to start without a domain or external account; remote access can be added later.
+The installer no longer grants Docker group membership by default (that
+membership is effectively administrative access).
+
 
 Type **one command** on the server (the computer that will stay on):
 

@@ -1,5 +1,13 @@
 # The Bip box: a home server without typing commands
 
+> Legacy boot procedure. This is not the new secure Bip OS provisioning
+> design. For the certificate-pinned, per-device enrollment development
+> milestone and image-release requirements, see [Bip OS](bip-os.md).
+> The following legacy procedure uses a local HTTP admin page and fetches
+> an installer from a moving branch. It is not the baseline for the new
+> appliance image.
+
+
 A **Bip box** is a small computer (a Raspberry Pi or a mini-PC) that runs BipPlay and/or BipPic for your family.
 You prepare its memory card on your own computer, plug the box into your internet router, and finish everything
 from a phone or computer browser at **http://bip.local:8090**. No screen, no keyboard, no terminal.

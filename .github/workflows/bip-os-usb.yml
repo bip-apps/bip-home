@@ -1,0 +1,60 @@
+name: Bip OS development USB installer
+on:
+  push:
+    branches: [develop/connect-core-home]
+    paths:
+      - 'box/os/usb-*'
+      - 'tools/build-bip-os-usb.sh'
+      - 'tools/test-bip-os-usb-boot.sh'
+      - 'docs/bip-os-usb.md'
+      - '.github/workflows/bip-os-usb.yml'
+permissions:
+  contents: read
+concurrency:
+  group: bip-os-usb-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-and-boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install disposable ISO and VM tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xorriso qemu-system-x86 qemu-utils ovmf
+          df -h "$RUNNER_TEMP"
+      - name: Build hybrid installer from verified Ubuntu ISO
+        run: bash tools/build-bip-os-usb.sh "$RUNNER_TEMP/bip-os-usb"
+      - name: Boot read-only USB in isolated BIOS and UEFI VMs
+        run: bash tools/test-bip-os-usb-boot.sh "$RUNNER_TEMP/bip-os-usb"
+      - name: Upload verified unsigned USB development artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BipOS-amd64-USB-UNSIGNED-DEV
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/bip-os-usb/BipOS-amd64-USB-DEV.iso
+            ${{ runner.temp }}/bip-os-usb/SHA256SUMS
+            ${{ runner.temp }}/bip-os-usb/build.json
+            ${{ runner.temp }}/bip-os-usb/base-signature.status
+            ${{ runner.temp }}/bip-os-usb/vendor-SHA256SUMS
+            ${{ runner.temp }}/bip-os-usb/vendor-SHA256SUMS.gpg
+            ${{ runner.temp }}/bip-os-usb/boot-layout.txt
+            ${{ runner.temp }}/bip-os-usb/README.md
+            ${{ runner.temp }}/bip-os-usb/BOOT-VERIFIED.txt
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BipOS-USB-diagnostics
+          retention-days: 3
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/bip-os-usb/*-serial.log
+            ${{ runner.temp }}/bip-os-usb/*-qemu.log
+            ${{ runner.temp }}/bip-os-usb/boot-layout.txt

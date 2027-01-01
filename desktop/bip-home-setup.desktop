@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bip Home Setup
+Comment=Prepare your own Bip Home server
+Exec=/usr/bin/bip-home-setup
+Icon=bip-home-setup
+Terminal=false
+Categories=Settings;Network;
+StartupNotify=true

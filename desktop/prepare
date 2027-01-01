@@ -1,0 +1,11 @@
+#!/bin/bash
+# Invoked by pkexec through a fixed, root-owned path. No shell or command injection.
+set -Eeuo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+die() { echo "Error: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || die "Administrator approval is required."
+[ "$#" = 1 ] || die "Choose one fixed installer action."
+case "$1" in dependencies|desktop|phone|resume-desktop|resume-phone) ;; *) die "Unknown action." ;; esac
+# Re-exec through an empty environment. Never accept BIP_*, DOCKER_*, APT_CONFIG,
+# PYTHONPATH, path overrides, arbitrary shell options or user-supplied filenames.
+exec /usr/bin/env -i PATH="$PATH" HOME=/root LANG=C.UTF-8 /bin/bash /usr/lib/bip-home-setup/prepare-root "$1"

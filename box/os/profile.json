@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "product": "Bip OS",
+  "stage": "development-vm-build",
+  "base": {
+    "distribution": "Ubuntu Server",
+    "release": "24.04 LTS",
+    "architectures": {
+      "amd64": "first image target: mini-PC / x86-64 VM",
+      "arm64": "separate hardware-specific image target: Raspberry Pi"
+    },
+    "base_image_digest": "ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2",
+    "base_image_url": "https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img",
+    "signing_fingerprint": "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81",
+    "base_image_release": "20261213"
+  },
+  "minimum": {
+    "ram_gib": 4,
+    "system_free_gib_before_install": 40,
+    "recommended_ram_gib": 8,
+    "media_storage": "separate from system capacity; preserve user data"
+  },
+  "network": {
+    "initial": "Ethernet DHCP; same local network as phone",
+    "discovery_service": "_bip-box._tcp",
+    "default_public_ingress": false,
+    "optional_remote": [
+      "Tailscale",
+      "user domain"
+    ]
+  },
+  "security": {
+    "shared_default_password": false,
+    "ssh_password_login": false,
+    "remote_root_login": false,
+    "moving_branch_bootstrap": false,
+    "personalization": "one unique certificate and private ownership label per unit",
+    "provisioning": "claim core prototype; no system-install privileges exposed",
+    "update_policy": "signed base packages and independently verified Bip release manifest; staged rollback",
+    "signed_image_required": true
+  },
+  "release_blockers": [
+    "complete disposable CI build and isolated boot acceptance",
+    "sign and verify Bip release payload and public image",
+    "integrate private-LAN discovery and authenticated phone claim",
+    "connect owner authorization to the fixed local setup helper",
+    "verify first boot, recovery, upgrades and data isolation",
+    "verify hardware and ARM64 separately"
+  ]
+}

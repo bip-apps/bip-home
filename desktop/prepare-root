@@ -1,0 +1,21 @@
+#!/bin/bash
+set -Eeuo pipefail
+die() { echo "Error: $*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] && [ "$#" = 1 ] || die "Administrator approval is required."
+cd /
+payload=/usr/lib/bip-home-setup/payload
+# Prevent simultaneous preparation and token issuance from this packaged launcher.
+exec 9>/run/bip-home-setup.lock
+/usr/bin/flock -n 9 || die "Another Bip Home preparation is running."
+case "$1" in
+  dependencies)
+    . /usr/lib/bip-home-setup/dependencies.sh
+    desktop_install_dependencies ;;
+  desktop) /bin/bash "$payload/install.sh" --desktop-prepare ;;
+  phone) /bin/bash "$payload/install.sh" --phone-prepare ;;
+  resume-desktop)
+    [ -f /opt/bip-home/.phone-prepared ] && [ ! -e /opt/bip-home/.setup-done ] && [ -x /opt/bip-home/app/bin/bip ] || die "No incomplete setup to resume."
+    /opt/bip-home/app/bin/bip web --first-run --local-only --desktop-setup ;;
+  resume-phone) /bin/bash "$payload/install.sh" --phone-resume ;;
+  *) die "Unknown action." ;;
+esac

@@ -155,8 +155,12 @@ box_issue() {
   mkdir -p "$d" 2>/dev/null || return 0
   {
     say ""
-    say "  Bip box: on a phone or computer on your home network, open"
-    say "    http://$host.local:$port   or   http://$ip:$port"
+    if [ "$ip" = 127.0.0.1 ]; then
+      say "  Bip box: admin page is local-only. Open http://127.0.0.1:$port on this computer or through an SSH tunnel."
+    else
+      say "  Bip box: on a phone or computer on your home network, open"
+      say "    http://$host.local:$port   or   http://$ip:$port"
+    fi
     [ -n "$BOX_CODE" ] && say "  Setup code: $BOX_CODE"
     say ""
   } >"$d/bip-box.issue"

@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "stage": "development-usb-installer",
+  "architecture": "amd64",
+  "vendor_iso": "https://releases.ubuntu.com/24.04.5/ubuntu-24.04.5-live-server-amd64.iso",
+  "vendor_manifest": "https://releases.ubuntu.com/24.04/SHA256SUMS",
+  "vendor_sha256": "97f3d7ffb032c3eb3b23d2c8be9cc76e60c2c1f2c0146ba5ba9fe01cafae0fd8",
+  "vendor_signing_fingerprint": "843938DF228D22F7B3742BC0D94AA3F0EFE21092",
+  "usb_min_gib": 8,
+  "minimum_ram_gib": 4,
+  "recommended_system_disk_gib": 64,
+  "unattended_install": false,
+  "physical_disk_write": false,
+  "payload_installed": false,
+  "public_release": false
+}
