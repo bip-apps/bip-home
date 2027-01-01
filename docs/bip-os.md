@@ -122,3 +122,7 @@ TLS loopback fixture. The fixture checks pin mismatch before transmitting
 secrets, replay, concurrent claim, lost-reply recovery, persistence, claim
 expiration, minimal discovery metadata and strict protocol. It does not
 start a LAN service, write a boot image or install anything.
+
+## PC or mini-PC bootable USB
+
+The [USB installer development workflow](bip-os-usb.md) builds a hybrid x86-64 ISO on disposable CI from a separately pinned and signed Ubuntu Server installation ISO. It uses the interactive installer and stages the unsigned Bip setup package for inspection only; there is no unattended disk selection or automatic service installation. Real hardware and full installation are separate release gates.
