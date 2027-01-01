@@ -9,6 +9,7 @@ python3 tests/test_desktop_launcher.py
 PYTHONPATH=desktop python3 tests/test_lan_pairing.py
 PYTHONPATH=desktop python3 tests/test_headless.py
 PYTHONPATH=box/os python3 tests/test_bip_os_identity.py
+python3 tests/test_bip_os_image.py
 node web/tests/ui-smoke.cjs
 for test in desktop-policy phone-health phone-prepare web-local; do
   bash "tests/$test.sh"

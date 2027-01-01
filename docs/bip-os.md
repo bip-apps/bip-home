@@ -13,7 +13,7 @@ server. BipPlay and BipPic already provide the user-facing controls.
 - **Bip Home software**: install on an existing supported Linux computer
   with the desktop or headless installer. Do not reimage its disks.
 - **Bip OS image**: bootable appliance image for a dedicated machine.
-  A real image is not yet built. Image writing is destructive to the selected
+  The [development VM workflow](bip-os-vm.md) builds a generic, unsigned QA image; its real boot acceptance is required before claiming a successful build. It is not a USB installer. Physical image writing is destructive to the selected
   target; require an explicit, independently verified disk selection.
 - **Bip Home Box**: a physical mini-PC or other validated board with
   Bip OS preinstalled, unique ownership label supplied privately, Ethernet
@@ -42,7 +42,7 @@ a shared Bip infrastructure.
 
 Steps 2, 3 (phone UI), and 5 require integration. This milestone implements
 the offline identity provisioning and persistent claim core only. There is
-no boot service, multicast advertisement, actual phone client, or privileged
+no ownership boot service, multicast advertisement, actual phone client, or privileged
 network endpoint in this change. The old Box cloud-init files remain a
 separate legacy workflow; do not use their HTTP setup or moving-branch
 download as the base for the secure image.
@@ -104,13 +104,10 @@ after DHCP changes.
 
 ## Image acceptance gates
 
-The machine-readable `profile.json` deliberately leaves the base-image digest
-unset and labels the profile non-release. Next steps:
+The machine-readable `profile.json` pins the dated vendor image, digest and signing fingerprint and labels the profile non-release. See [VM build and acceptance](bip-os-vm.md). Remaining gates:
 
-- Select exact signed vendor image; verify signing key and digest out of band.
-- Build a reproducible generic amd64 VM image in a disposable build machine,
-  with pinned Bip package and required dependencies. Verify image contents
-  and signature, no personal identity or secrets, no surprise services.
+- Verify the pinned vendor image against its signed manifest on every build.
+- Complete the disposable amd64 VM build and isolated boot test. The committed development payload is staged, not installed or signed. Sign and independently verify the actual Bip release payload and image before distribution.
 - Boot clean disposable VM with per-unit fixture personalization; verify
   DHCP discovery, multiple devices, spoofed advertisements, certificate
   mismatch, expired code, replay, disconnected phone and restart recovery.
