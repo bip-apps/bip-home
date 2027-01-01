@@ -50,17 +50,18 @@ tools/build-desktop-deb.sh "$rev" "$work/packages"
 deb=("$work/packages"/*.deb)
 [ "${#deb[@]}" = 1 ] && test -f "${deb[0]}"
 cp "${deb[0]}" "$work/payload/bip-home-setup.deb"
-for file in identity.py claim_service.py profile.json usb-profile.json; do
+for file in identity.py claim_service.py profile.json usb-profile.json first_boot.py bip-box-first-boot.service; do
     git show "$rev:box/os/$file" > "$work/payload/$file"
 done
 git show "$rev:docs/bip-os-usb.md" > "$work/payload/README.md"
 git show "$rev:docs/bip-box-claim.md" > "$work/payload/ownership.md"
+git show "$rev:docs/bip-box-first-boot.md" > "$work/payload/first-boot.md"
 python3 - "$work/payload/build.json" "$rev" "$digest" <<'PY'
 import json,sys
 json.dump(dict(stage="UNSIGNED-DEVELOPMENT-USB",source_commit=sys.argv[2],vendor_sha256=sys.argv[3],
                unattended_install=False,payload_installed=False,personalized=False),open(sys.argv[1],"w"),indent=2)
 PY
-(cd "$work/payload"; sha256sum bip-home-setup.deb identity.py claim_service.py profile.json usb-profile.json README.md ownership.md build.json > SHA256SUMS)
+(cd "$work/payload"; sha256sum bip-home-setup.deb identity.py claim_service.py profile.json usb-profile.json first_boot.py bip-box-first-boot.service README.md ownership.md first-boot.md build.json > SHA256SUMS)
 # Extract only the small files we change; preserve signed kernel, initrd and
 # hybrid boot structures. Do not unpack the 4 GB vendor ISO into a filesystem.
 xorriso -osirrox on -indev "$work/vendor.iso" -extract /boot/grub/grub.cfg "$work/vendor-grub.cfg" -extract /md5sum.txt "$work/vendor-md5sum.txt"

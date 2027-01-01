@@ -41,6 +41,17 @@ class UsbTests(unittest.TestCase):
         self.assertEqual(p["vendor_signing_fingerprint"],"843938DF228D22F7B3742BC0D94AA3F0EFE21092")
         self.assertRegex(p["vendor_sha256"],r"^[0-9a-f]{64}$")
 
+    def test_serial_installer_readiness(self):
+        console_spec=importlib.util.spec_from_file_location("usb_console", ROOT/"box/os/usb-console.py")
+        console=importlib.util.module_from_spec(console_spec)
+        console_spec.loader.exec_module(console)
+        boot="Ubuntu 24.04.5 LTS ubuntu-server ttyS0\nconnecting...\nwaiting for cloud-init..."
+        self.assertFalse(console.installer_ready(boot))
+        screen=boot+"\nAs the installer is running on a serial console, it has started in basic mode.\n"
+        self.assertFalse(console.installer_ready(screen+"[ Continue in rich mode > ]"))
+        self.assertTrue(console.installer_ready(screen+"\x1b[32m[ Continue in rich mode > ]\x1b[0m\n[ Continue in basic mode > ]"))
+        self.assertFalse(console.installer_ready("[ Continue in rich mode > ] [ Continue in basic mode > ]"))
+
     def test_refuse_on_server(self):
         env=dict(os.environ)
         env.pop("GITHUB_ACTIONS",None)

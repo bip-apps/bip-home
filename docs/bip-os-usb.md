@@ -34,7 +34,8 @@ has occurred. Do not deploy this unsigned development image on a working PC.
    Bip Home setup package and complete private phone activation. The
    development prototype does NOT yet automatically perform this step.
    The /bip directory contains the generic setup .deb, ownership listener
-   source, build metadata, documentation and SHA256SUMS for inspection only.
+   source, first-boot lifecycle code/unit (not enabled), build metadata,
+   documentation and SHA256SUMS for inspection only.
 
 ## QA evidence
 

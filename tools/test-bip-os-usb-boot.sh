@@ -57,10 +57,10 @@ with socket.socket(socket.AF_UNIX) as m:
     time.sleep(.5)
 PY
         live=0
-        for _ in $(seq 1 120); do
-            # Confirm the live installer actually reached its userspace UI
-            # (not merely GRUB). Strip terminal control codes for searching.
-            if grep -aEi 'Welcome to Ubuntu|Choose your language|language selection|Subiquity.*(started|running)|subiquity/[a-z_-]+:.*(start|finish)' "$serial" >/dev/null; then
+        for _ in $(seq 1 240); do
+            # The serial-mode choice is the first real interactive Subiquity
+            # screen. Require both visible choices, not just boot messages.
+            if python3 box/os/usb-console.py "$serial"; then
                 live=1; break
             fi
             kill -0 "$pid" 2>/dev/null || break
