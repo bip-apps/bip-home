@@ -64,6 +64,7 @@ deb=("$work/packages"/*.deb)
 [ "${#deb[@]}" = 1 ] && test -f "${deb[0]}" || die "Expected one package."
 cp "${deb[0]}" "$work/bip-os/bip-home-setup.deb"
 git show "$rev:box/os/identity.py" > "$work/bip-os/identity.py"
+git show "$rev:box/os/claim_service.py" > "$work/bip-os/claim_service.py"
 git show "$rev:box/os/profile.json" > "$work/bip-os/profile.json"
 git show "$rev:docs/bip-os.md" > "$work/bip-os/README.md"
 git show "$rev:box/os/vm-boot-check.sh" > "$work/bip-os/boot-check.sh"
@@ -72,7 +73,7 @@ python3 - "$work/bip-os/build.json" "$rev" "$digest" "$url" <<'PY'
 import json,sys
 json.dump(dict(product="Bip OS",stage="UNSIGNED-DEVELOPMENT-VM",source_commit=sys.argv[2],base_sha256=sys.argv[3],base_url=sys.argv[4],personalized=False,payload_installed=False),open(sys.argv[1],"w"),indent=2)
 PY
-(cd "$work/bip-os"; sha256sum bip-home-setup.deb identity.py profile.json README.md boot-check.sh bip-os-boot-check.service build.json > SHA256SUMS)
+(cd "$work/bip-os"; sha256sum bip-home-setup.deb identity.py claim_service.py profile.json README.md boot-check.sh bip-os-boot-check.service build.json > SHA256SUMS)
 qemu-img convert -f qcow2 -O qcow2 "$work/$filename" "$work/working.qcow2"
 test -f "$work/working.qcow2" && test ! -L "$work/working.qcow2" || die "Not a regular image file."
 # Root used ONLY by guestfs on the disposable runner for access to its own

@@ -16,6 +16,12 @@ jobs:
           persist-credentials: false
       - name: Run the isolated setup checks
         run: bash tools/check-setup.sh
+      - name: Verify DNS-SD on isolated loopback
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-zeroconf
+          PYTHONPATH=box/os /usr/bin/python3 tests/test_bip_box_mdns.py
       - name: Build Debian package and test the window on a disposable runner
         shell: bash
         run: |
